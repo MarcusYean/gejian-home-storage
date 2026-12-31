@@ -1,0 +1,29 @@
+# 格间 GEJIAN · 一键拉镜像版（无需在 NAS 上编译）
+#
+# 用法（全程图形界面，无需 SSH）：
+#   1. File Station：在 /docker/gejian/ 放入本文件（重命名为 docker-compose.yml）
+#   2. Container Manager → 项目 → 新增 → 路径选 /docker/gejian → 使用现有 docker-compose.yml → 启动
+#   3. 浏览器打开 http://<NAS内网IP>:8088
+#
+# 数据（state.json + photos/）保存在本文件同目录的 data/ 子文件夹，备份迁移只需拷走它。
+
+services:
+  gejian:
+    image: ghcr.io/marcusyean/gejian-home-storage:latest
+    container_name: gejian
+    restart: unless-stopped
+    ports:
+      # 群晖 DSM 占用 80/443，宿主端口用 8088；想换端口改左边数字
+      - "8088:80"
+    environment:
+      GEJIAN_DATA: /data
+      GEJIAN_BIND: 0.0.0.0:80
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/80'"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s

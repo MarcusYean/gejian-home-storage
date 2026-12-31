@@ -109,10 +109,11 @@ check('物品标签自动识别', autoTags.length > 0, JSON.stringify(autoTags))
 await mouse('#icSave');
 await wait(300);
 const createdItem = await page.eval(() => ({
-  hidden: document.querySelector('#itemCreateForm').hidden,
+  open: !document.querySelector('#itemCreateForm').hidden,
+  cleared: document.querySelector('#icName').value === '',
   found: Array.from(document.querySelectorAll('#itemsRows tr')).some(r => r.textContent.includes('冬季羽绒被'))
 }));
-check('新建物品保存后收起且出现在列表', createdItem.hidden && createdItem.found, JSON.stringify(createdItem));
+check('新建物品保存后清空并保持展开以便连续录入', createdItem.open && createdItem.cleared && createdItem.found, JSON.stringify(createdItem));
 
 /* 4c. 筛选 / 标签库 / 批量 */
 await setVal('#itemsSearch', '冬季羽绒被', 'input');

@@ -960,8 +960,8 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
           <div id="trayCreateForm" class="tray-create" hidden>
             <input id="trayNewName" class="field-input" maxlength="20" placeholder="物品名称">
             <input id="trayNewCat" class="field-input" maxlength="10" placeholder="类别（留空自动识别）">
-            <button id="trayCreateCancel" class="pill-btn">取消</button>
-            <button id="trayCreateSave" class="pill-btn primary">保存</button>
+            <button id="trayCreateCancel" class="pill-btn">收起</button>
+            <button id="trayCreateSave" class="pill-btn primary">保存并继续</button>
           </div>
           <div id="trayBatchBar" class="tray-batch-bar" hidden>
             <div class="batch-info"><b id="trayBatchCount">0</b>已选物品</div>
@@ -992,10 +992,10 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <div class="items-create-grid">
           <div class="field"><div class="field-label"><span>名称</span><span>必填</span></div><input id="icName" class="field-input" maxlength="20" placeholder="例如：冬季被褥"></div>
           <div class="field"><div class="field-label"><span>类别</span><span>留空自动识别</span></div><input id="icCat" class="field-input" maxlength="10" placeholder="例如：布艺"></div>
-          <div class="field" style="grid-column:1 / -1"><div class="field-label"><span>标签</span><button id="icAutoTag" class="link-btn">自动识别</button></div><div id="icTags" class="tag-picker"></div></div>
+          <div class="field" style="grid-column:1 / -1"><div class="field-label"><span>标签 · 随名称实时自动匹配多个</span><button id="icAutoTag" class="link-btn">重新识别</button></div><div id="icTags" class="tag-picker"></div></div>
           <div class="field" style="grid-column:1 / -1"><div class="field-label"><span>备注</span><span>可选</span></div><input id="icNote" class="field-input" maxlength="120" placeholder="颜色、数量、注意事项…"></div>
         </div>
-        <div class="create-actions"><button id="icCancel" class="pill-btn">取消</button><button id="icSave" class="pill-btn primary">保存物品</button></div>
+        <div class="create-actions"><button id="icCancel" class="pill-btn">完成收起</button><button id="icSave" class="pill-btn primary">保存并继续（Enter）</button></div>
       </div>
 
       <div class="items-filters">

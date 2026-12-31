@@ -346,13 +346,20 @@ fn apply_insp_field(field: &str, v: String) {
             }
         }
         ("item-name", "item", i) => {
+            let tags = seed::guess_tags(&v2, &with(|s| s.doc.item(i).map(|x| x.cat.clone()).unwrap_or_default()));
+            for t in &tags { s.doc.register_tag(t); }
             if let Some(it) = s.doc.item_mut(i) {
                 it.name = v2.clone();
-                for t in seed::guess_tags(&it.name, &it.cat) { s.doc.register_tag(&t); }
+                for t in tags { if !it.tags.contains(&t) { it.tags.push(t); } }
             }
         }
         ("item-cat", "item", i) => {
-            if let Some(it) = s.doc.item_mut(i) { it.cat = v2.clone(); }
+            let tags = seed::guess_tags(&with(|s| s.doc.item(i).map(|x| x.name.clone()).unwrap_or_default()), &v2);
+            for t in &tags { s.doc.register_tag(t); }
+            if let Some(it) = s.doc.item_mut(i) {
+                it.cat = v2.clone();
+                for t in tags { if !it.tags.contains(&t) { it.tags.push(t); } }
+            }
         }
         ("item-note", "item", i) => {
             if let Some(it) = s.doc.item_mut(i) { it.note = v.clone(); }
@@ -463,9 +470,40 @@ fn selected_create_tags() -> Vec<String> {
 }
 
 /* ------------------------------------------------------------------ 创建表单（编辑开关） */
-fn render_ic_tags() {
+fn render_ic_tags(selected: &[String]) {
     let all = with(|s| s.doc.all_tags());
-    set_html("icTags", &render::tag_picker(&[], &all, "data-ic-tag"));
+    set_html("icTags", &render::tag_picker(selected, &all, "data-ic-tag"));
+}
+/// 根据物品名称 / 类别实时匹配多个标签。
+/// reset=true 时以识别结果为准（点「自动识别」或新建表单打开/保存后）；
+/// reset=false 时只追加识别到的标签，不清除用户手动勾选的标签。
+fn sync_ic_tags(reset: bool) -> usize {
+    let name = value_of(&el("icName"));
+    let cat = value_of(&el("icCat"));
+    let guessed = seed::guess_tags(&name, &cat);
+    let mut chosen = if reset { Vec::new() } else { selected_create_tags() };
+    for t in &guessed {
+        if !chosen.contains(t) {
+            chosen.push(t.clone());
+        }
+    }
+    if name.trim().is_empty() && cat.trim().is_empty() {
+        chosen.clear();
+    }
+    let existing: Vec<String> = with(|s| s.doc.all_tags());
+    let missing = guessed.iter().any(|t| !existing.contains(t));
+    if missing {
+        render_ic_tags(&chosen);
+    } else if let Ok(list) = doc().query_selector_all("#icTags button") {
+        for i in 0..list.length() {
+            if let Some(b) = list.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                if let Some(t) = attr(&b, "data-ic-tag") {
+                    let _ = b.class_list().toggle_with_force("on", chosen.contains(&t));
+                }
+            }
+        }
+    }
+    guessed.len()
 }
 fn create_node() {
     let kind = value_of(&el("newKind"));
@@ -538,20 +576,48 @@ fn create_node() {
         }
     }
 }
-fn create_item_common(name: String, cat: String, note: String, tags: Vec<String>) {
+fn create_item_common(name: String, cat: String, note: String, explicit_tags: Vec<String>) -> bool {
     let name = name.trim().to_string();
-    if name.is_empty() { toast("请填写物品名称"); return; }
+    if name.is_empty() { toast("请填写物品名称"); return false; }
     let cat = cat.trim().to_string();
     let cat = if cat.is_empty() { seed::guess_cat(&name).to_string() } else { cat };
-    let mut tags = tags;
-    if tags.is_empty() { tags = seed::guess_tags(&name, &cat); }
+    let mut tags = seed::guess_tags(&name, &cat);
+    for t in explicit_tags {
+        if !tags.contains(&t) {
+            tags.push(t);
+        }
+    }
+    let n_tags = tags.len();
+    let label = name.clone();
     let id = uid("it");
     let idc = id.clone();
     commit(move |s| {
         for t in &tags { s.doc.register_tag(t); }
         s.doc.items.push(Item { id: idc, name: name.clone(), cat: cat.clone(), space: None, area: None, zone: None, photo: false, photo_v: 0, tags, note: note.clone() });
     });
-    toast("物品已创建 · 可拖入或放入收纳格");
+    toast(&format!("已添加「{label}」· 自动匹配 {n_tags} 个标签 · 可继续录入"));
+    true
+}
+fn tray_create_save() {
+    if create_item_common(value_of(&el("trayNewName")), value_of(&el("trayNewCat")), String::new(), vec![]) {
+        set_value("trayNewName", "");
+        set_value("trayNewCat", "");
+        set_hidden("trayCreateForm", false);
+        cls_force("trayAddBtn", "is-on", true);
+        focus_id("trayNewName");
+    }
+}
+fn ic_create_save() {
+    if create_item_common(value_of(&el("icName")), value_of(&el("icCat")), value_of(&el("icNote")), selected_create_tags()) {
+        set_value("icName", "");
+        set_value("icCat", "");
+        set_value("icNote", "");
+        render_ic_tags(&[]);
+        set_hidden("itemCreateForm", false);
+        cls_force("itemCreateToggle", "is-on", true);
+        render_items_view();
+        focus_id("icName");
+    }
 }
 
 /* ------------------------------------------------------------------ 视图切换与用户菜单 */
@@ -749,10 +815,12 @@ pub fn bind_v2() {
         set_hidden("trayCreateForm", true);
         cls_force("trayAddBtn", "is-on", false);
     });
-    on_id("trayCreateSave", "click", || {
-        create_item_common(value_of(&el("trayNewName")), value_of(&el("trayNewCat")), String::new(), vec![]);
-        set_hidden("trayCreateForm", true);
-        cls_force("trayAddBtn", "is-on", false);
+    on_id("trayCreateSave", "click", tray_create_save);
+    on_ev(&el("trayNewName"), "keydown", |e| {
+        if e.unchecked_ref::<KeyboardEvent>().key() == "Enter" { e.prevent_default(); tray_create_save(); }
+    });
+    on_ev(&el("trayNewCat"), "keydown", |e| {
+        if e.unchecked_ref::<KeyboardEvent>().key() == "Enter" { e.prevent_default(); tray_create_save(); }
     });
 
     /* 统一属性检查器：字段编辑 */
@@ -832,10 +900,19 @@ pub fn bind_v2() {
                 toast(&format!("{} 件物品已移回托盘", n));
             }
             "photo-upload" => {
-                if let Some(i) = el("photoInput").dyn_ref::<HtmlInputElement>() { i.click(); }
+                let iid = if id.is_empty() {
+                    with(|s| s.insp.as_ref().filter(|(k, _)| k == "item").map(|(_, i)| i.clone())).unwrap_or_default()
+                } else { id };
+                if iid.is_empty() {
+                    toast("请先选中一个物品");
+                } else {
+                    crate::set_photo_target(Some(iid));
+                    if let Some(i) = el("photoInput").dyn_ref::<HtmlInputElement>() { i.click(); }
+                }
             }
             "photo-remove" => {
                 let iid = with(|s| s.insp.as_ref().filter(|(k, _)| k == "item").map(|(_, i)| i.clone())).unwrap_or_default();
+                crate::set_photo_target(None);
                 delete_photo(iid);
             }
             "item-back" => {
@@ -856,24 +933,30 @@ pub fn bind_v2() {
         let open = is_hidden("itemCreateForm");
         set_hidden("itemCreateForm", !open);
         cls_force("itemCreateToggle", "is-on", open);
-        if open { render_ic_tags(); if let Some(i) = el("icName").dyn_ref::<HtmlInputElement>() { i.focus().ok(); } }
+        if open {
+            set_value("icName", "");
+            set_value("icCat", "");
+            set_value("icNote", "");
+            render_ic_tags(&[]);
+            focus_id("icName");
+        }
     });
     on_id("icCancel", "click", || {
         set_hidden("itemCreateForm", true);
         cls_force("itemCreateToggle", "is-on", false);
     });
+    on_ev(&el("icName"), "input", |_| { sync_ic_tags(false); });
+    on_ev(&el("icCat"), "input", |_| { sync_ic_tags(false); });
+    on_ev(&el("icName"), "keydown", |e| {
+        if e.unchecked_ref::<KeyboardEvent>().key() == "Enter" { e.prevent_default(); ic_create_save(); }
+    });
+    on_ev(&el("icNote"), "keydown", |e| {
+        if e.unchecked_ref::<KeyboardEvent>().key() == "Enter" { e.prevent_default(); ic_create_save(); }
+    });
     on_id("icAutoTag", "click", || {
-        let n = value_of(&el("icName")); let c = value_of(&el("icCat"));
-        let tags = seed::guess_tags(&n, &c);
-        if let Ok(list) = doc().query_selector_all("#icTags button") {
-            for i in 0..list.length() {
-                if let Some(b) = list.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
-                    if let Some(t) = attr(&b, "data-ic-tag") {
-                        let _ = b.class_list().toggle_with_force("on", tags.contains(&t));
-                    }
-                }
-            }
-        }
+        let n = sync_ic_tags(true);
+        let msg = if n > 0 { format!("已按名称匹配 {n} 个标签") } else { "输入名称后自动匹配标签".into() };
+        toast(&msg);
     });
     on_ev(&el("icTags"), "click", |e| {
         if let Some(b) = closest(&target(&e), "[data-ic-tag]") {
@@ -881,12 +964,7 @@ pub fn bind_v2() {
             let _ = b.class_list().toggle_with_force("on", !on);
         }
     });
-    on_id("icSave", "click", || {
-        create_item_common(value_of(&el("icName")), value_of(&el("icCat")), value_of(&el("icNote")), selected_create_tags());
-        set_hidden("itemCreateForm", true);
-        cls_force("itemCreateToggle", "is-on", false);
-        render_items_view();
-    });
+    on_id("icSave", "click", ic_create_save);
     on_ev(&el("itemsSearch"), "input", |_| {
         with_m(|s| s.items_q = value_of(&el("itemsSearch")));
         render_items_view();

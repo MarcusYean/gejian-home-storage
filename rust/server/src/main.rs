@@ -437,10 +437,10 @@ fn mime_of(ext: &str) -> &'static str {
         _ => "image/jpeg",
     }
 }
-fn photo_path(dir: &PathBuf, id: &str) -> Option<(PathBuf, &'static str)> {
-    let pdir = dir.join("photos");
+/// dir 为已定位到用户目录的 photos 子目录
+fn photo_path(photos_dir: &PathBuf, id: &str) -> Option<(PathBuf, &'static str)> {
     for ext in ["jpg", "png", "webp", "gif", "heic"] {
-        let p = pdir.join(format!("{id}.{ext}"));
+        let p = photos_dir.join(format!("{id}.{ext}"));
         if p.is_file() {
             return Some((p, mime_of(ext)));
         }

@@ -125,6 +125,24 @@ fn value_of(e: &Element) -> String {
         String::new()
     }
 }
+fn set_value(id: &str, v: &str) {
+    let e = el(id);
+    if let Some(i) = e.dyn_ref::<HtmlInputElement>() {
+        i.set_value(v);
+    } else if let Some(t) = e.dyn_ref::<HtmlTextAreaElement>() {
+        t.set_value(v);
+    } else if let Some(sel) = e.dyn_ref::<HtmlSelectElement>() {
+        sel.set_value(v);
+    }
+}
+fn focus_id(id: &str) {
+    if let Some(h) = el(id).dyn_ref::<HtmlElement>() {
+        h.focus().ok();
+    }
+}
+pub(crate) fn set_photo_target(id: Option<String>) {
+    PHOTO_TARGET.with(|p| *p.borrow_mut() = id);
+}
 fn cls_contains(id: &str, c: &str) -> bool {
     el(id).class_list().contains(c)
 }
@@ -733,12 +751,23 @@ fn upload_photo(id: String, bytes: Vec<u8>, mime: String) {
         let init = RequestInit::new();
         init.set_method("POST");
         init.set_body(&blob);
-        let ok = match Request::new_with_str_and_init(&format!("/api/items/{}/photo", id), &init) {
-            Ok(r) => match JsFuture::from(win().fetch_with_request(&r)).await {
-                Ok(v) => v.unchecked_into::<Response>().ok(),
-                Err(_) => false,
-            },
-            Err(_) => false,
+        let resp = match Request::new_with_str_and_init(&format!("/api/items/{}/photo", id), &init) {
+            Ok(r) => JsFuture::from(win().fetch_with_request(&r)).await.ok().and_then(|v| v.dyn_into::<Response>().ok()),
+            Err(_) => None,
+        };
+        let ok = match resp {
+            Some(r) if r.ok() => true,
+            Some(r) => {
+                let detail = JsFuture::from(r.text().unwrap_or_else(|_| js_sys::Promise::resolve(&JsValue::from_str("")))).await
+                    .ok().and_then(|v| v.as_string()).unwrap_or_default();
+                let status = r.status();
+                toast(&format!("照片上传失败（HTTP {status}）{}", if detail.is_empty() { String::new() } else { format!("：{detail}") }));
+                return;
+            }
+            None => {
+                toast("照片上传失败：请通过 NAS 服务地址访问本页面后重试");
+                return;
+            }
         };
         if ok {
             let v = Date::now() as u64;
@@ -748,10 +777,8 @@ fn upload_photo(id: String, bytes: Vec<u8>, mime: String) {
                     it.photo_v = v;
                 }
             });
-            render_item_modal();
-            toast("照片已保存到 NAS，所有设备可见");
-        } else {
-            toast("照片上传失败：照片需通过 NAS 服务地址上传，直接打开网页文件时不可用");
+            render_all();
+            toast("照片已保存，所有设备可见");
         }
     });
 }
@@ -770,7 +797,7 @@ fn delete_photo(id: String) {
                 it.photo_v = v;
             }
         });
-        render_item_modal();
+        render_all();
         toast("照片已移除");
     });
 }
@@ -2853,6 +2880,18 @@ fn bind() {
     on_ev(&el("mobileSelBar"), "click", |e| {
         match closest(&target(&e), "[data-mb]").and_then(|x| attr(&x, "data-mb")).as_deref() {
             Some("detail") => open_drawer("right"),
+            Some("photo") => {
+                let first = with(|s| s.sel().and_then(|z| s.doc.items_in(&z.id).first().map(|i| i.id.clone())));
+                match first {
+                    Some(id) => {
+                        v2::set_insp("item", &id);
+                        set_photo_target(Some(id));
+                        render_all();
+                        if let Some(i) = el("photoInput").dyn_ref::<HtmlInputElement>() { i.click(); }
+                    }
+                    None => toast("该收纳格暂无物品 · 先从底部托盘放入"),
+                }
+            }
             Some(_) => {
                 let first = with(|s| s.sel().and_then(|z| s.doc.items_in(&z.id).first().map(|i| i.id.clone())));
                 match first {
@@ -2868,13 +2907,19 @@ fn bind() {
         if let Some(i) = el("photoInput").dyn_ref::<HtmlInputElement>() {
             i.set_value("");
         }
-        let id = PHOTO_TARGET.with(|p| p.borrow().clone());
-        if let (Some(file), Some(id)) = (file, id) {
-            let id = Rc::new(id);
-            read_file(file, Rc::new(move |bytes, mime| {
-                let id = id.clone();
-                compress(bytes, mime, Rc::new(move |b, m| upload_photo((*id).clone(), b, m)));
-            }));
+        let id = PHOTO_TARGET.with(|p| p.borrow().clone()).or_else(|| {
+            with(|s| s.insp.as_ref().filter(|(k, _)| k == "item").map(|(_, i)| i.clone()))
+        });
+        match (file, id) {
+            (Some(file), Some(id)) => {
+                let id = Rc::new(id);
+                read_file(file, Rc::new(move |bytes, mime| {
+                    let id = id.clone();
+                    compress(bytes, mime, Rc::new(move |b, m| upload_photo((*id).clone(), b, m)));
+                }));
+            }
+            (None, _) => {}
+            (_, None) => toast("请先选中一个物品，再上传照片"),
         }
     });
     on_ev(&el("spaceTree"), "keydown", |e| {

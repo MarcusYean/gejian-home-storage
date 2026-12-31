@@ -21,22 +21,54 @@ pub fn guess_cat(n: &str) -> &'static str {
     "其他"
 }
 
+/// 根据名称与类别自动识别标签（关键词规则 + 类别兜底）
+pub fn guess_tags(name: &str, cat: &str) -> Vec<String> {
+    let rules: &[(&str, &[&str])] = &[
+        ("床品", &["被褥", "床品", "抱枕", "毛毯", "枕"]),
+        ("衣物", &["大衣", "衣物", "毛衣", "衬衫", "袜子", "手套", "围巾", "羽绒", "运动服", "睡衣"]),
+        ("书册", &["绘本", "书", "画册", "杂志", "说明书", "笔记本"]),
+        ("证件", &["证件", "合同", "文件", "票据", "保修卡"]),
+        ("箱包", &["行李箱", "收纳箱", "收纳袋", "相机包", "购物袋"]),
+        ("厨具", &["餐具", "杯具", "茶具", "保鲜", "餐盘", "锅"]),
+        ("日化", &["香薰", "蜡烛", "药盒", "洗漱", "清洁", "纸巾"]),
+        ("工具", &["工具盒", "工具", "数据线", "电池", "充电", "遥控器"]),
+        ("运动", &["护具", "瑜伽垫", "露营", "折叠椅", "运动"]),
+        ("装饰", &["相框", "摆件", "装饰", "纪念品"]),
+        ("玩具", &["玩具", "扑克牌"]),
+    ];
+    let mut out: Vec<String> = Vec::new();
+    for (tag, ws) in rules {
+        if ws.iter().any(|w| name.contains(w)) {
+            out.push(tag.to_string());
+        }
+    }
+    if out.is_empty() && !cat.is_empty() && cat != "其他" {
+        out.push(cat.to_string());
+    }
+    out
+}
+
 fn item(n: &str, room: &str, area: &str, zone: &str) -> Item {
+    let cat = guess_cat(n).to_string();
+    let tags = guess_tags(n, &cat);
     Item {
         id: format!("it_{}", n_id()),
         name: n.to_string(),
-        cat: guess_cat(n).to_string(),
+        cat,
         space: Some(room.to_string()),
         area: Some(area.to_string()),
         zone: Some(zone.to_string()),
         photo: false,
         photo_v: 0,
+        tags,
         note: String::new(),
     }
 }
 
 fn tray_item(n: &str) -> Item {
-    Item { id: format!("it_{}", n_id()), name: n.to_string(), cat: guess_cat(n).to_string(), space: None, area: None, zone: None, photo: false, photo_v: 0, note: String::new() }
+    let cat = guess_cat(n).to_string();
+    let tags = guess_tags(n, &cat);
+    Item { id: format!("it_{}", n_id()), name: n.to_string(), cat, space: None, area: None, zone: None, photo: false, photo_v: 0, tags, note: String::new() }
 }
 
 fn n_id() -> usize {
@@ -176,5 +208,24 @@ pub fn seed() -> Doc {
     for n in ["冬季大衣", "相机包", "工具盒", "儿童绘本", "旅行收纳袋", "备用抱枕", "茶具套装", "运动护具"] {
         items.push(tray_item(n));
     }
-    Doc { rooms: vec![bedroom, living, kitchen, entry, study, balcony], items }
+    let mut doc = Doc { rooms: vec![bedroom, living, kitchen, entry, study, balcony], items, tags: vec![] };
+    // 汇总默认标签库
+    let mut all = doc.all_tags();
+    for r in &doc.rooms {
+        for a in &r.areas {
+            for z in &a.zones {
+                for t in &z.tags {
+                    if !all.contains(t) { all.push(t.clone()); }
+                }
+            }
+        }
+    }
+    all.sort();
+    doc.tags = all;
+    doc
+}
+
+/// 为新建收纳格返回一个空白位置（先用整块中部，零重叠逻辑会避让）
+pub fn next_zone_shape(_count: usize) -> Shape {
+    Shape::rect(120.0, 120.0, 240.0, 160.0)
 }

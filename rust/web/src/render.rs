@@ -959,3 +959,310 @@ pub fn export_svg(s: &State, scene_html: &str) -> String {
         h = (2080.0 * RATIO).round() as u32, cv = c.canvas, dot = c.dot, scene = scene_html, ink = c.ink, name = esc(&name)
     )
 }
+
+/* ==================================================================== v2 统一属性检查器 */
+fn cm(v: f64) -> String {
+    format!("{}", (v * 0.5).round() as i64)
+}
+fn dim_fields(prefix: &str, r: R) -> String {
+    format!(
+        r##"<div class="field"><div class="field-label"><span>尺寸与位置</span><span>cm · 输入即生效</span></div>
+<div class="insp-dim">
+  <label>宽 (cm)<input class="field-input" data-ifield="{p}-w" type="number" min="20" step="10" value="{w}"></label>
+  <label>高 (cm)<input class="field-input" data-ifield="{p}-h" type="number" min="20" step="10" value="{h}"></label>
+  <label>起点 X (cm)<input class="field-input" data-ifield="{p}-x" type="number" step="10" value="{x}"></label>
+  <label>起点 Y (cm)<input class="field-input" data-ifield="{p}-y" type="number" step="10" value="{y}"></label>
+</div></div>"##,
+        p = prefix, w = cm(r.w), h = cm(r.h), x = cm(r.x), y = cm(r.y)
+    )
+}
+
+pub fn tag_picker(selected: &[String], all: &[String], attr: &str) -> String {
+    let mut set: std::collections::BTreeSet<String> = all.iter().cloned().collect();
+    for t in selected {
+        if !t.trim().is_empty() {
+            set.insert(t.clone());
+        }
+    }
+    let mut h = String::from(r#"<div class="chip-pick">"#);
+    for t in set {
+        let on = selected.contains(&t);
+        let _ = write!(
+            h,
+            r#"<button type="button" {a}="{t}" class="{on}">{t}</button>"#,
+            a = attr, t = esc(&t), on = if on { "on" } else { "" }
+        );
+    }
+    h.push_str("</div>");
+    h
+}
+
+/// 统一属性检查器：(面包屑/路径, 主体 HTML)
+pub fn inspector(s: &State) -> (String, String) {
+    let (kind, id) = match &s.insp {
+        Some(v) => v.clone(),
+        None => return (String::new(), String::new()),
+    };
+    match kind.as_str() {
+        "room" => {
+            let Some(room) = s.doc.room(&id) else { return (String::new(), String::new()) };
+            let r = room.outline.bbox();
+            let cells: usize = room.areas.iter().map(|a| a.zones.len()).sum();
+            let used = s.doc.items.iter().filter(|i| i.space.as_deref() == Some(room.id.as_str())).count();
+            let mut rows = String::new();
+            for a in &room.areas {
+                let _ = write!(rows, r#"<div class="item-row"><span class="item-dot"></span><span class="item-name">{n}</span><span class="item-cat">{c} 格</span><button class="item-remove" data-iact="enter-area" data-id="{id}" title="进入区域">{ar}</button></div>"#,
+                    n = esc(&a.name), c = a.zones.len(), id = a.id, ar = icon("arrow", 15));
+            }
+            let body = format!(
+                r##"<div class="insp-head"><div class="insp-ico">{i}</div><div><div class="insp-title">房间属性</div><div class="insp-sub">第一级 · {na} 个区域 · {cells} 格 · {used} 件</div></div></div>
+<div class="prop">
+  <div class="field"><div class="field-label"><span>名称</span><span>可直接编辑</span></div><input class="field-input" data-ifield="room-name" value="{name}" maxlength="20"></div>
+  {dims}
+  <div class="insp-tip">房间轮廓决定内部区域的可放置边界；尺寸按 1 cm = 2 画布单位换算。</div>
+  <div class="field" style="margin-top:10px"><div class="field-label"><span>房间内区域</span><span>点击进入</span></div>{rows}</div>
+  <div class="insp-actions">
+    <button class="ghost-btn" data-iact="redraw-room">{re}重绘房间轮廓</button>
+    <button class="ghost-btn" data-iact="delete-room" style="color:#b05747">{tr}删除该房间</button>
+  </div>
+</div>"##,
+                i = icon("layers", 19), na = room.areas.len(), cells = cells, used = used,
+                name = esc(&room.name), dims = dim_fields("room", r), rows = rows,
+                re = icon("rect", 15), tr = icon("trash", 15)
+            );
+            (format!("房间 › {}", esc(&room.name)), body)
+        }
+        "area" => {
+            let Some((room, area)) = s.doc.rooms.iter().find_map(|r| r.areas.iter().find(|a| a.id == id).map(|a| (r, a))) else {
+                return (String::new(), String::new());
+            };
+            let r = area.room_shape.bbox();
+            let items = s.doc.items.iter().filter(|it| it.area.as_deref() == Some(area.id.as_str())).count();
+            let kinds = crate::model::AREA_KINDS.iter().map(|(k, n)| format!(r#"<option value="{k}"{sel}>{n}</option>"#, k = k, n = n, sel = if k == &area.kind { " selected" } else { "" })).collect::<String>();
+            let body = format!(
+                r##"<div class="insp-head"><div class="insp-ico">{i}</div><div><div class="insp-title">区域属性</div><div class="insp-sub">第二级 · {nz} 个收纳格 · {items} 件物品</div></div></div>
+<div class="prop">
+  <div class="field"><div class="field-label"><span>名称</span><span>可直接编辑</span></div><input class="field-input" data-ifield="area-name" value="{name}" maxlength="20"></div>
+  <div class="field"><div class="field-label"><span>区域用途</span><span>仅作标记</span></div><select class="field-input" data-ifield="area-kind">{kinds}</select></div>
+  {dims}
+  <div class="insp-tip">区域边界位于房间内；进入区域后可自由切分第三级收纳格。</div>
+  <div class="insp-actions">
+    <button class="ghost-btn" data-iact="enter-area">{ar}进入区域切分</button>
+    <button class="ghost-btn" data-iact="redraw-area">{re}重绘区域边界</button>
+    <button class="ghost-btn" data-iact="delete-area" style="color:#b05747">{tr}删除该区域</button>
+  </div>
+</div>"##,
+                i = icon("rect", 19), nz = area.zones.len(), items = items,
+                name = esc(&area.name), kinds = kinds, dims = dim_fields("area", r),
+                ar = icon("arrow", 15), re = icon("rect", 15), tr = icon("trash", 15)
+            );
+            (format!("{} › {}", esc(&room.name), esc(&area.name)), body)
+        }
+        "zone" => {
+            let Some((room, area, z)) = s.doc.locate(&id) else { return (String::new(), String::new()) };
+            let its = s.doc.items_in(&z.id);
+            let r = z.shape.bbox();
+            let pct = pct_of(its.len(), z.cap);
+            let mut rows = String::new();
+            for it in &its {
+                let _ = write!(rows, r#"<div class="item-row"><span class="item-dot"></span><span class="item-name">{n}</span><span class="item-cat">{c}</span><button class="item-remove" data-iact="open-item" data-id="{id}" title="编辑物品">{ar}</button></div>"#,
+                    n = esc(&it.name), c = esc(&it.cat), id = it.id, ar = icon("arrow", 15));
+            }
+            let list = if its.is_empty() { r#"<div style="font-size:12.5px;color:var(--faint);padding:8px 0">空格子 · 从托盘拖入或批量放入</div>"#.to_string() } else { rows };
+            let body = format!(
+                r##"<div class="insp-head"><div class="insp-ico">{i}</div><div><div class="insp-title">收纳格属性</div><div class="insp-sub">第三级 · {sz} · 已放 {cnt} / {cap} 件</div></div></div>
+<div class="prop">
+  <div class="field"><div class="field-label"><span>名称</span><span>可直接编辑</span></div><input class="field-input" data-ifield="name" value="{name}" maxlength="20"></div>
+  {dims}
+  <div class="field"><div class="field-label"><span>容量</span><span class="num">{pct}%</span></div>{bar}
+    <div class="cap-meta"><span class="num">已放 {cnt} 件 / 可放 {cap} 件</span><span class="stepper"><button data-iact="cap-" aria-label="减少容量">{mi}</button><button data-iact="cap+" aria-label="增加容量">{pl}</button></span></div></div>
+  <div class="field"><div class="field-label"><span>标签</span><button class="link-btn" data-iact="auto-tag-zone">自动识别</button></div>{tags}
+    <div class="tag-add-row"><input data-iact="tag-add-zone" placeholder="新标签，回车添加" maxlength="10"><button data-iact="tag-add-zone-btn">添加</button></div></div>
+  <div class="field"><div class="field-label"><span>备注</span><span>可直接编辑</span></div><textarea class="field-input" data-ifield="note" placeholder="记录用途、取用频次…">{note}</textarea></div>
+  <div class="field" style="margin-bottom:8px"><div class="field-label"><span>格内物品</span><span class="num">{cnt} 件</span></div>{list}</div>
+  <div class="insp-actions">
+    <button class="ghost-btn" data-iact="redraw-zone">{re}重绘格子形状</button>
+    <button class="ghost-btn" data-iact="clear-zone">{ar}全部移回托盘</button>
+    <button class="ghost-btn" data-iact="delete-zone" style="color:#b05747">{tr}删除该收纳格</button>
+  </div>
+</div>"##,
+                i = icon("grid", 19), sz = if z.shape.is_poly() { "异形格" } else { "矩形格" },
+                cnt = its.len(), cap = z.cap, name = esc(&z.name), dims = dim_fields("zone", r),
+                pct = pct, bar = cap_bar(its.len(), z.cap), mi = icon("minus", 14), pl = icon("plus", 14),
+                tags = tag_picker(&z.tags, &s.doc.tags, "data-ztag"), note = esc(&z.note),
+                list = list, re = icon("rect", 15), ar = icon("arrow", 15), tr = icon("trash", 15)
+            );
+            (format!("{} › {} › {}", esc(&room.name), esc(&area.name), esc(&z.name)), body)
+        }
+        "item" => {
+            let Some(it) = s.doc.item(&id) else { return (String::new(), String::new()) };
+            let loc = item_location(s, it);
+            let photo = if it.photo {
+                format!(r#"<div class="item-photo"><img src="{}" alt="{}"></div>"#, photo_url(it), esc(&it.name))
+            } else {
+                format!(r#"<div class="item-photo ph-empty">{i}<span>暂无照片</span></div>"#, i = icon("image", 24))
+            };
+            let body = format!(
+                r##"<div class="insp-head"><div class="insp-ico">{i}</div><div><div class="insp-title">物品属性</div><div class="insp-sub">{loc}</div></div></div>
+<div class="prop">
+  {photo}
+  <div class="ph-actions" style="margin:8px 0 12px">
+    <button class="ph-btn primary" data-iact="photo-upload">{ii}上传照片</button>
+    {rm}
+  </div>
+  <div class="field"><div class="field-label"><span>名称</span><span>可直接编辑</span></div><input class="field-input" data-ifield="item-name" value="{name}" maxlength="20"></div>
+  <div class="field"><div class="field-label"><span>类别</span><span>可直接编辑</span></div><input class="field-input" data-ifield="item-cat" value="{cat}" maxlength="10"></div>
+  <div class="field"><div class="field-label"><span>标签</span><button class="link-btn" data-iact="auto-tag-item">自动识别</button></div>{tags}
+    <div class="tag-add-row"><input data-iact="tag-add-item" placeholder="新标签，回车添加" maxlength="10"><button data-iact="tag-add-item-btn">添加</button></div></div>
+  <div class="field"><div class="field-label"><span>备注</span><span>可直接编辑</span></div><textarea class="field-input" data-ifield="item-note" placeholder="颜色、数量、注意事项…">{note}</textarea></div>
+  <div class="insp-actions">
+    <button class="ghost-btn" data-iact="item-back">{ar}{back}</button>
+    <button class="ghost-btn" data-iact="item-delete" style="color:#b05747">{tr}删除该物品</button>
+  </div>
+</div>"##,
+                i = icon("box", 19), loc = esc(&loc), photo = photo,
+                ii = icon("image", 15), rm = if it.photo { format!(r#"<button class="ph-btn" data-iact="photo-remove">{t}移除</button>"#, t = icon("trash", 15)) } else { String::new() },
+                name = esc(&it.name), cat = esc(&it.cat), tags = tag_picker(&it.tags, &s.doc.tags, "data-itag"),
+                note = esc(&it.note), ar = icon("arrow", 15), tr = icon("trash", 15),
+                back = if it.zone.is_some() { "移回待收纳托盘" } else { "放入收纳格（先点选物品）" }
+            );
+            (format!("物品 › {}", esc(&it.name)), body)
+        }
+        _ => (String::new(), String::new()),
+    }
+}
+
+/* ==================================================================== v2 物品管理页 */
+pub fn items_summary(s: &State) -> String {
+    let placed = s.doc.items.iter().filter(|i| i.zone.is_some()).count();
+    let total = s.doc.items.len();
+    format!("共 {} 件 · 已收纳 {} 件 · 待收纳 {} 件 · {} 个标签", total, placed, total - placed, s.doc.tags.len())
+}
+pub fn items_cat_options(s: &State) -> String {
+    let mut cats: std::collections::BTreeSet<&str> = s.doc.items.iter().map(|i| i.cat.as_str()).collect();
+    cats.insert("");
+    let mut h = String::from(r#"<option value="">全部类别</option>"#);
+    for c in cats {
+        if c.is_empty() { continue; }
+        let _ = write!(h, r#"<option value="{c}"{sel}>{c}</option>"#, c = esc(c), sel = if s.items_cat == c { " selected" } else { "" });
+    }
+    h
+}
+pub fn items_tag_filter(s: &State) -> String {
+    let mut h = String::new();
+    for t in s.doc.all_tags() {
+        let on = s.items_tag.as_deref() == Some(t.as_str());
+        let _ = write!(h, r#"<button type="button" data-itag-filter="{t}" class="{on}">{t}</button>"#, t = esc(&t), on = if on { "on" } else { "" });
+    }
+    h
+}
+pub fn tag_manager_html(s: &State) -> String {
+    let mut h = String::new();
+    for t in s.doc.all_tags() {
+        let _ = write!(h, r#"<span class="tag-chip-del">{t}<button type="button" data-itag-del="{t}" title="删除标签" aria-label="删除标签 {t}">×</button></span>"#, t = esc(&t));
+    }
+    h
+}
+pub fn items_zone_options(s: &State) -> String {
+    let mut h = String::from(r#"<option value="">选择目标收纳格…</option>"#);
+    for r in &s.doc.rooms {
+        for a in &r.areas {
+            for z in &a.zones {
+                let _ = write!(h, r#"<option value="{zid}">{r} / {a} / {zn}</option>"#, zid = z.id, r = esc(&r.name), a = esc(&a.name), zn = esc(&z.name));
+            }
+        }
+    }
+    h
+}
+pub fn items_rows(s: &State) -> String {
+    let q = s.items_q.trim().to_lowercase();
+    let mut h = String::new();
+    let mut count = 0;
+    for it in &s.doc.items {
+        if !q.is_empty() {
+            let hay = format!("{} {} {}", it.name, it.cat, it.note).to_lowercase();
+            let tags = it.tags.join(" ").to_lowercase();
+            if !hay.contains(&q) && !tags.contains(&q) { continue; }
+        }
+        if !s.items_cat.is_empty() && it.cat != s.items_cat { continue; }
+        if s.items_loc == "tray" && it.zone.is_some() { continue; }
+        if s.items_loc == "placed" && it.zone.is_none() { continue; }
+        if let Some(t) = &s.items_tag {
+            if !it.tags.contains(t) { continue; }
+        }
+        count += 1;
+        let loc = item_location(s, it);
+        let tags = if it.tags.is_empty() { String::new() } else {
+            it.tags.iter().map(|t| format!(r#"<span class="chip" style="margin-right:4px">{t}</span>"#, t = esc(t))).collect()
+        };
+        let thumb = if it.photo {
+            format!(r#"<img src="{}" alt="">"#, photo_url(it))
+        } else {
+            format!(r#"<span class="ph-empty">{i}</span>"#, i = icon("box", 15))
+        };
+        let picked = s.items_sel.iter().any(|x| x == &it.id);
+        let _ = write!(
+            h,
+            r#"<tr class="{p}" data-irow="{id}">
+<td><input type="checkbox" data-icheck="{id}"{ck} aria-label="选择 {n}"></td>
+<td>{thumb}</td>
+<td><div class="it-name"><button data-iopen="{id}">{n}</button></div></td>
+<td><span class="it-cat">{c}</span></td>
+<td>{tags}</td>
+<td class="it-loc" title="{loc}">{loc}</td>
+<td class="it-note" title="{note}">{note}</td>
+<td><div class="it-ops"><button data-iopen="{id}">详情</button><button class="danger" data-idel="{id}">删除</button></div></td>
+</tr>"#,
+            p = if picked { "sel" } else { "" }, id = it.id, ck = if picked { " checked" } else { "" },
+            n = esc(&it.name), thumb = thumb, c = esc(&it.cat), tags = tags,
+            loc = esc(&loc), note = esc(&it.note)
+        );
+    }
+    if count == 0 {
+        h.push_str(r#"<tr><td colspan="8" style="text-align:center;padding:36px;color:var(--faint)">没有符合条件的物品</td></tr>"#);
+    }
+    h
+}
+pub fn user_menu(auth: Option<&(String, String, bool)>, panel: u8) -> String {
+    let name = auth.map(|(_, n, _)| n.as_str()).unwrap_or("");
+    match panel {
+        1 => format!(
+            r#"<div class="um-head">修改密码 · {n}</div>
+<div style="padding:8px 10px;display:flex;flex-direction:column;gap:7px">
+<input id="pwdOld" class="field-input" type="password" placeholder="原密码" maxlength="128">
+<input id="pwdNew" class="field-input" type="password" placeholder="新密码（至少 6 位）" maxlength="128">
+<button class="pill-btn primary" data-uact="pwd-save" style="justify-content:center;min-height:36px">保存密码</button>
+<button class="dd-item" data-uact="password" style="justify-content:center;font-size:12px">返回</button>
+</div>"#,
+            n = esc(name)
+        ),
+        2 => {
+            let mut rows = String::new();
+            let is_admin = auth.map(|(_, _, a)| *a).unwrap_or(false);
+            if is_admin {
+                for (uid, uname, admin) in crate::v2::users_list() {
+                    let _ = write!(rows, r#"<div style="display:flex;align-items:center;gap:6px;padding:5px 10px;font-size:12.5px"><span style="flex:1">{n}{tag}</span><button data-uact="u-del" data-uid="{id}" class="link-btn" style="color:#b05747">删除</button></div>"#,
+                        n = esc(&uname), tag = if admin { " · 管理员" } else { "" }, id = uid);
+                }
+            }
+            format!(
+                r#"<div class="um-head" style="font-size:12px">用户管理（数据互相隔离）</div>
+<div style="max-height:180px;overflow:auto">{rows}</div>
+<div style="padding:8px 10px;display:flex;flex-direction:column;gap:6px">
+<input id="uNewName" class="field-input" placeholder="新用户名" maxlength="32">
+<input id="uNewPass" class="field-input" type="password" placeholder="密码（至少 6 位）" maxlength="128">
+<button class="pill-btn primary" data-uact="u-add" style="justify-content:center;min-height:36px">添加用户</button>
+<button class="dd-item" data-uact="users" style="justify-content:center;font-size:12px">返回</button>
+</div>"#,
+                rows = rows
+            )
+        }
+        _ => format!(
+            r#"<div class="um-head">当前账号：{n}</div>
+<button class="dd-item" data-uact="password">{i}修改密码</button>
+<button class="dd-item" data-uact="users">{i2}用户管理</button>
+<button class="dd-item danger" data-uact="logout">{i3}退出登录</button>"#,
+            n = esc(name), i = icon("edit", 16), i2 = icon("layers", 16), i3 = icon("arrow", 16)
+        ),
+    }
+}

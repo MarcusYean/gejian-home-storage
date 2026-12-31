@@ -5,10 +5,11 @@ mod model;
 mod render;
 mod seed;
 mod state;
+mod v2;
 
 use crate::model::*;
 use crate::render::{esc, n, pal};
-use crate::state::{State, ViewMode, BASE_W, RATIO};
+use crate::state::{AppView, State, ViewMode, BASE_W, RATIO};
 use js_sys::{Array, Date, Uint8Array};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -118,6 +119,8 @@ fn value_of(e: &Element) -> String {
         i.value()
     } else if let Some(t) = e.dyn_ref::<HtmlTextAreaElement>() {
         t.value()
+    } else if let Some(sel) = e.dyn_ref::<HtmlSelectElement>() {
+        sel.value()
     } else {
         String::new()
     }
@@ -242,6 +245,9 @@ fn zoom_center(f: f64) {
 }
 
 fn fit_view() {
+    if with(|s| s.app_view == AppView::Items) {
+        return;
+    }
     cancel_anim();
     with_m(|s| {
         let b = s.outline().bbox();
@@ -368,6 +374,9 @@ fn go_room() {
 
 /* ------------------------------------------------------------------ 渲染 */
 fn render_all() {
+    v2::render_all();
+}
+fn render_base() {
     render_head();
     render_tree();
     set_html("layerList", &with(|s| render::layers(s)));
@@ -561,6 +570,12 @@ fn redo() {
 }
 
 /* ------------------------------------------------------------------ 持久化 */
+pub fn cancel_save() {
+    let old = SAVE_TIMER.with(|t| t.borrow_mut().take());
+    if let Some(h) = old {
+        win().clear_timeout_with_handle(h);
+    }
+}
 fn schedule_save() {
     let old = SAVE_TIMER.with(|t| t.borrow_mut().take());
     if let Some(h) = old {
@@ -604,15 +619,15 @@ fn load_remote() {
     spawn_local(async move {
         let remote = fetch_text("/api/state").await.and_then(|t| serde_json::from_str::<Doc>(&t).ok());
         let empty = match &remote {
-            Some(d) => {
-                let has = !d.rooms.is_empty();
-                if has {
-                    with_m(|s| s.doc = d.clone());
-                }
-                !has
+            Some(d) if !d.rooms.is_empty() => {
+                with_m(|s| s.doc = d.clone());
+                false
             }
-            None => false,
+            _ => true,
         };
+        if empty {
+            with_m(|s| s.doc = seed::seed());
+        }
         render_all();
         fit_view();
         if empty {
@@ -1436,7 +1451,7 @@ fn create_item() {
     let id = uid("it");
     let idc = id.clone();
     commit(move |s| {
-        s.doc.items.push(Item { id: idc, name: name.clone(), cat: cat.clone(), space: None, area: None, zone: None, photo: false, photo_v: 0, note: note.clone() });
+        s.doc.items.push(Item { id: idc, name: name.clone(), cat: cat.clone(), space: None, area: None, zone: None, photo: false, photo_v: 0, tags: seed::guess_tags(&name, &cat), note: note.clone() });
     });
     close_item_new();
     toast("物品已创建 · 可拖入任意收纳格");
@@ -2955,36 +2970,7 @@ fn bind() {
             switch_room(&r, ViewMode::Room);
         }
     });
-    on_id("addSpaceBtn", "click", || {
-        let idx = with(|s| s.doc.rooms.len() + 1);
-        let (rid, aid, zid) = (uid("room"), uid("a"), uid("z"));
-        commit(move |s| {
-            let area = Area {
-                id: aid.clone(),
-                name: "整块区域".into(),
-                kind: "custom".into(),
-                outline: Shape::rect(60.0, 60.0, 920.0, 540.0),
-                room_shape: next_room_shape(0),
-                zones: vec![Zone { id: zid, name: "整块区域".into(), kind: "custom".into(), cap: 20, tags: vec!["未切分".into()], note: String::new(), shape: Shape::rect(80.0, 80.0, 880.0, 520.0) }],
-                notes: vec![],
-                lines: vec![],
-            };
-            s.doc.rooms.push(Room { id: rid.clone(), name: format!("新房间 {}", idx), outline: Shape::rect(60.0, 60.0, 920.0, 540.0), areas: vec![area], notes: vec![], lines: vec![] });
-            s.active_space = rid;
-            s.active_area = aid;
-            s.selected_zone = None;
-            s.view_mode = ViewMode::Room;
-            s.ensure_expanded();
-        });
-        close_drawers();
-        fit_view();
-        toast("已新建房间 · 可在房间概览绘制区域边界");
-    });
-    on_id("addAreaBtn", "click", || {
-        let shape = with(|s| next_room_shape(s.room().map(|r| r.areas.len()).unwrap_or(0)));
-        add_area_from_shape(shape);
-        close_drawers();
-    });
+    // 新建房间 / 区域 / 收纳格统一由 v2 的「新建节点」编辑开关处理
     on_ev(&el("layerList"), "click", |e| {
         let b = match closest(&target(&e), "[data-layer]") {
             Some(b) => b,
@@ -3394,6 +3380,7 @@ fn bind() {
     });
     bind_splits();
     apply_layout();
+    v2::bind_v2();
 }
 
 fn hydrate_icons() {
@@ -3414,9 +3401,6 @@ fn hydrate_icons() {
 pub fn start() -> Result<(), JsValue> {
     bind();
     with_m(|s| s.ensure_expanded());
-    render_all();
-    fit_view();
-    load_remote();
-    later(600, || toast("房间 › 区域 › 收纳格 · 所有修改会自动保存到 NAS"));
+    v2::start_auth();
     Ok(())
 }

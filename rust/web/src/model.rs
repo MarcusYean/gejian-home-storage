@@ -37,6 +37,19 @@ impl Shape {
     pub fn is_poly(&self) -> bool {
         matches!(self, Shape::Poly { .. })
     }
+    /// 以数值尺寸（世界坐标）重设形状：矩形直接替换，异形按包围盒等比缩放平移
+    pub fn with_bbox(&self, r: R) -> Shape {
+        match self {
+            Shape::Rect { .. } => Shape::rect(r.x, r.y, r.w, r.h),
+            Shape::Poly { pts } => {
+                let old = self.bbox();
+                let sx = if old.w > 0.1 { r.w / old.w } else { 1.0 };
+                let sy = if old.h > 0.1 { r.h / old.h } else { 1.0 };
+                let scaled: Vec<Pt> = pts.iter().map(|p| (r.x + (p.0 - old.x) * sx, r.y + (p.1 - old.y) * sy)).collect();
+                Shape::poly(scaled)
+            }
+        }
+    }
     pub fn bbox(&self) -> R {
         match self {
             Shape::Rect { x, y, w, h } => R::new(*x, *y, *w, *h),
@@ -128,6 +141,8 @@ pub struct Item {
     #[serde(default)]
     pub photo_v: u64,
     #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
     pub note: String,
 }
 
@@ -136,6 +151,9 @@ pub struct Item {
 pub struct Doc {
     pub rooms: Vec<Room>,
     pub items: Vec<Item>,
+    /// 用户维护的标签库
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 pub const CELL_TYPES: &[(&str, &str)] = &[
@@ -185,6 +203,25 @@ impl Doc {
     }
     pub fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
         self.items.iter_mut().find(|i| i.id == id)
+    }
+    /// 全部已维护/已使用标签（去重排序）
+    pub fn all_tags(&self) -> Vec<String> {
+        let mut set: std::collections::BTreeSet<String> = self.tags.iter().cloned().collect();
+        for i in &self.items {
+            for t in &i.tags {
+                if !t.trim().is_empty() {
+                    set.insert(t.clone());
+                }
+            }
+        }
+        set.into_iter().collect()
+    }
+    /// 注册标签到标签库
+    pub fn register_tag(&mut self, t: &str) {
+        let t = t.trim();
+        if !t.is_empty() && !self.tags.iter().any(|x| x == t) {
+            self.tags.push(t.to_string());
+        }
     }
     /// 定位某个收纳格所在的房间与区域
     pub fn locate(&self, zone: &str) -> Option<(&Room, &Area, &Zone)> {

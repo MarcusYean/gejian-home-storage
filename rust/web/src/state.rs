@@ -9,6 +9,12 @@ pub enum ViewMode {
     Area,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppView {
+    Canvas,
+    Items,
+}
+
 #[derive(Clone, Debug)]
 pub struct Layer {
     pub key: &'static str,
@@ -61,6 +67,20 @@ pub struct State {
     pub item_sel: Vec<String>,
     /// 轮廓重绘目标 (kind, id)：room=房间轮廓 / area=区域边界 / zone=收纳格形状
     pub redraw: Option<(String, String)>,
+    /* ---- v2：双视图 / 统一属性检查器 / 物品页 ---- */
+    pub app_view: AppView,
+    /// 右侧属性检查器当前选中 (kind: room|area|zone|item, id)
+    pub insp: Option<(String, String)>,
+    pub items_q: String,
+    pub items_cat: String,
+    pub items_loc: String,
+    pub items_tag: Option<String>,
+    pub items_sel: Vec<String>,
+    pub tag_mgr_open: bool,
+    pub auth: Option<(String, String, bool)>, // (id, username, admin)
+    pub create_open: bool,
+    pub create_kind: String,
+    pub user_panel: u8, // 0=菜单 1=改密 2=用户管理
 }
 
 pub const BASE_W: f64 = 1040.0;
@@ -97,6 +117,18 @@ impl State {
             item_batch: false,
             item_sel: vec![],
             redraw: None,
+            app_view: AppView::Canvas,
+            insp: None,
+            items_q: String::new(),
+            items_cat: String::new(),
+            items_loc: "all".into(),
+            items_tag: None,
+            items_sel: vec![],
+            tag_mgr_open: false,
+            auth: None,
+            create_open: false,
+            create_kind: String::new(),
+            user_panel: 0,
         }
     }
 

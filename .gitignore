@@ -5,6 +5,8 @@
 # 构建过程的截图与一次性调试脚本
 .build/shots/
 .build/shots-rs/
+.build/shots-v2/
+.build/dbg*.mjs
 .build/debug.mjs
 .build/dbg*.mjs
 .build/debug-*.mjs

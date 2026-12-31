@@ -11,6 +11,10 @@
 .build/render_attrs.txt
 .build/rust_ids.txt
 
+# CI 日志与推送脚本等本地工具
+.build/ci-logs.zip
+.build/push_api.py
+
 # 本地临时凭据与 API 响应（绝不入库）
 .build/.gh_pat
 .build/.gh_*.json

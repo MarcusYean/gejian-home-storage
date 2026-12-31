@@ -36,6 +36,7 @@ jobs:
         with:
           context: rust
           platforms: linux/amd64,linux/arm64
+          provenance: false
           push: true
           tags: ghcr.io/marcusyean/gejian-home-storage:latest
           cache-from: type=gha

@@ -1,0 +1,29 @@
+# 格间 GEJIAN · Rust 全栈版 · 群晖 NAS 部署（纯 HTTP，无 HTTPS / 无反向代理）
+#
+# 目录示例： /volume1/docker/gejian-rs/   （即本仓库的 rust/ 目录全部内容）
+# 首次启动会在 NAS 上编译服务端，视机型约需 5–15 分钟，之后重启秒开。
+# 浏览器访问： http://<NAS内网IP>:8088
+# 外网访问：   路由器把外网 TCP 端口转发到 <NAS内网IP>:8088
+#
+# 数据保存在 ./data（state.json + photos/），备份或迁移只需拷走这个目录。
+
+services:
+  gejian:
+    build: .
+    image: gejian-rs:latest
+    restart: unless-stopped
+    ports:
+      # 群晖 DSM 占用 80/443，宿主端口用 8088；改左边数字即可换端口
+      - "8088:80"
+    environment:
+      GEJIAN_DATA: /data
+      GEJIAN_BIND: 0.0.0.0:80
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/80'"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s

@@ -1,0 +1,180 @@
+//! 示例数据：6 个房间 / 19 个区域，与原型保持一致，用于首次打开时展示完整层级。
+use crate::model::*;
+
+const CATS: &[(&str, &[&str])] = &[
+    ("布艺", &["被褥", "床品", "毛巾", "抱枕", "围巾", "大衣", "衣物", "袜子", "手套", "羽绒", "毛衣", "毛毯", "衬衫"]),
+    ("书籍", &["绘本", "书", "文件", "证件", "杂志", "画册", "说明书", "笔记本"]),
+    ("箱包", &["行李箱", "收纳箱", "收纳袋", "相机包", "杂物箱", "购物袋"]),
+    ("日用", &["香薰", "蜡烛", "收纳篮", "药盒", "茶具", "雨具", "伞", "餐具", "杯具", "保鲜", "餐盘"]),
+    ("装备", &["露营", "工具盒", "折叠椅", "护具", "瑜伽垫", "运动", "拖把", "扫帚", "吸尘器", "园艺"]),
+    ("电子", &["数据线", "电池", "充电", "移动硬盘", "遥控器", "机顶盒"]),
+    ("装饰", &["相框", "摆件", "装饰", "纪念品"]),
+    ("玩具", &["玩具", "扑克牌"]),
+];
+
+pub fn guess_cat(n: &str) -> &'static str {
+    for (k, ws) in CATS {
+        if ws.iter().any(|w| n.contains(w)) {
+            return k;
+        }
+    }
+    "其他"
+}
+
+fn item(n: &str, room: &str, area: &str, zone: &str) -> Item {
+    Item {
+        id: format!("it_{}", n_id()),
+        name: n.to_string(),
+        cat: guess_cat(n).to_string(),
+        space: Some(room.to_string()),
+        area: Some(area.to_string()),
+        zone: Some(zone.to_string()),
+        photo: false,
+        photo_v: 0,
+        note: String::new(),
+    }
+}
+
+fn tray_item(n: &str) -> Item {
+    Item { id: format!("it_{}", n_id()), name: n.to_string(), cat: guess_cat(n).to_string(), space: None, area: None, zone: None, photo: false, photo_v: 0, note: String::new() }
+}
+
+fn n_id() -> usize {
+    use std::cell::Cell;
+    thread_local! { static N: Cell<usize> = Cell::new(1000); }
+    N.with(|n| {
+        let v = n.get() + 1;
+        n.set(v);
+        v
+    })
+}
+
+fn z(id: &str, name: &str, kind: &str, x: f64, y: f64, w: f64, h: f64, cap: u32, tags: &[&str], note: &str) -> Zone {
+    Zone { id: id.to_string(), name: name.to_string(), kind: kind.to_string(), cap, tags: tags.iter().map(|s| s.to_string()).collect(), note: note.to_string(), shape: Shape::rect(x, y, w, h) }
+}
+
+/// 行优先的等分网格；`names[i]` 中的物品依次放进第 i 个格子
+fn grid(room: &str, area: &str, cols: usize, rows: usize, prefix: &str, kind: &str, cap: u32, names: &[&[&str]]) -> (Vec<Zone>, Vec<Item>) {
+    let (gap, x0, y0, tw, th) = (14.0, 80.0, 80.0, 880.0, 520.0);
+    let cw = (tw - gap * (cols as f64 - 1.0)) / cols as f64;
+    let rh = (th - gap * (rows as f64 - 1.0)) / rows as f64;
+    let mut zones = Vec::new();
+    let mut items = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let i = r * cols + c;
+            let id = format!("{}_z{}", area, i + 1);
+            zones.push(z(&id, &format!("{} {}", prefix, i + 1), kind, x0 + c as f64 * (cw + gap), y0 + r as f64 * (rh + gap), cw, rh, cap, &[], ""));
+            if let Some(ns) = names.get(i) {
+                for n in ns.iter() {
+                    items.push(item(n, room, area, &id));
+                }
+            }
+        }
+    }
+    (zones, items)
+}
+
+fn area(id: &str, name: &str, kind: &str, room_shape: Shape, zones: Vec<Zone>, notes: Vec<Note>) -> Area {
+    Area { id: id.into(), name: name.into(), kind: kind.into(), outline: Shape::rect(60.0, 60.0, 920.0, 540.0), room_shape, zones, notes, lines: vec![] }
+}
+
+fn room(id: &str, name: &str, outline: Shape, areas: Vec<Area>) -> Room {
+    Room { id: id.into(), name: name.into(), outline, areas, notes: vec![], lines: vec![] }
+}
+
+fn rect(x: f64, y: f64, w: f64, h: f64) -> Shape {
+    Shape::rect(x, y, w, h)
+}
+
+pub fn seed() -> Doc {
+    let rect_outline = || rect(60.0, 60.0, 920.0, 540.0);
+    let mut items: Vec<Item> = Vec::new();
+
+    // 主卧 · 榻榻米（手工划分的 6 个格子）
+    let tz = vec![
+        z("z_t1", "换季被褥格", "box", 80.0, 80.0, 400.0, 230.0, 12, &["换季"], "地台南侧，换季物品统一归置。"),
+        z("z_t2", "床品格", "box", 496.0, 80.0, 220.0, 230.0, 10, &["布艺"], ""),
+        z("z_t3", "行李箱格", "box", 732.0, 80.0, 228.0, 230.0, 6, &["箱包"], ""),
+        z("z_t4", "抽屉格 A", "drawer", 80.0, 326.0, 280.0, 254.0, 8, &["小件"], ""),
+        z("z_t5", "开放格", "open", 376.0, 326.0, 280.0, 254.0, 10, &["大件"], ""),
+        z("z_t6", "预留区", "reserve", 672.0, 326.0, 288.0, 254.0, 12, &["待规划"], "暂不分配用途，留出后续调整余地。"),
+    ];
+    for (zi, ns) in [("z_t1", &["换季被褥", "羽绒收纳袋", "备用床品"][..]), ("z_t2", &["床品四件套", "备用毛巾", "抱枕套"][..]), ("z_t3", &["24 寸行李箱", "旅行收纳袋"][..]), ("z_t4", &["内衣袜子", "围巾手套"][..]), ("z_t5", &["瑜伽垫", "折叠椅", "儿童玩具"][..])] {
+        for n in ns {
+            items.push(item(n, "bedroom", "a_tatami", zi));
+        }
+    }
+    let tatami = area("a_tatami", "榻榻米", "tatami", rect(80.0, 80.0, 420.0, 250.0), tz, vec![Note { id: "n_t1".into(), x: 660.0, y: 612.0, text: "门洞 · 预留 80 cm 通道".into() }]);
+
+    let mut add = |room: &'static str, area: &'static str, cols: usize, rows: usize, prefix: &str, kind: &str, cap: u32, names: &[&[&str]]| -> Vec<Zone> {
+        let (zs, mut its) = grid(room, area, cols, rows, prefix, kind, cap, names);
+        items.append(&mut its);
+        zs
+    };
+    let bedroom = room(
+        "bedroom",
+        "主卧",
+        rect_outline(),
+        vec![
+            tatami,
+            area("a_wardrobe", "衣柜", "closet", rect(516.0, 80.0, 220.0, 250.0), add("bedroom", "a_wardrobe", 2, 3, "衣柜格", "closet", 8, &[&["长款大衣", "外套"], &["毛衣"], &["衬衫"], &["内衣"], &["围巾"], &[]]), vec![]),
+            area("a_shelfwall", "置物架墙", "shelf", rect(752.0, 80.0, 208.0, 250.0), add("bedroom", "a_shelfwall", 1, 5, "架列", "shelf", 14, &[&["常读绘本", "香薰"], &["相框摆件"], &["收纳篮"], &["药盒"], &[]]), vec![]),
+            area("a_bedside", "床头抽屉柜", "drawer", rect(80.0, 346.0, 880.0, 254.0), add("bedroom", "a_bedside", 4, 1, "抽屉", "drawer", 8, &[&["证件文件", "数据线"], &["备用电池"], &["签字笔"], &[]]), vec![]),
+        ],
+    );
+    let living = room(
+        "living",
+        "客厅",
+        rect_outline(),
+        vec![
+            area("a_tvcab", "电视柜", "cabinet", rect(80.0, 80.0, 480.0, 250.0), add("living", "a_tvcab", 3, 2, "柜格", "open", 8, &[&["机顶盒", "游戏手柄"], &["备用遥控器"], &["桌布"], &["蜡烛"], &["扑克牌"], &[]]), vec![]),
+            area("a_bookcase", "开放书架", "shelf", rect(576.0, 80.0, 384.0, 250.0), add("living", "a_bookcase", 2, 3, "书格", "shelf", 12, &[&["画册"], &["旅行纪念品"], &["相框"], &["杂志"], &["文件盒"], &[]]), vec![]),
+            area("a_sofa", "沙发下收纳", "box", rect(80.0, 346.0, 880.0, 254.0), add("living", "a_sofa", 3, 1, "收纳箱", "box", 10, &[&["毛毯", "折叠收纳箱"], &["儿童绘本"], &[]]), vec![]),
+        ],
+    );
+    let kitchen = room(
+        "kitchen",
+        "厨房",
+        rect_outline(),
+        vec![
+            area("a_wallcab", "吊柜", "cabinet", rect(80.0, 80.0, 540.0, 250.0), add("kitchen", "a_wallcab", 2, 2, "吊柜格", "rack", 10, &[&["备用餐盘", "茶具套装"], &["干货罐"], &["保鲜盒"], &[]]), vec![]),
+            area("a_spice", "调料架", "rack", rect(636.0, 80.0, 324.0, 250.0), add("kitchen", "a_spice", 1, 4, "层板", "rack", 12, &[&["香料罐"], &["酱料瓶"], &["油壶"], &[]]), vec![]),
+            area("a_basecab", "地柜", "cabinet", rect(80.0, 346.0, 880.0, 254.0), add("kitchen", "a_basecab", 4, 1, "地柜格", "drawer", 9, &[&["保鲜袋", "厨房纸巾"], &["汤锅"], &["烘焙模具"], &["清洁海绵"]]), vec![]),
+        ],
+    );
+    let entry = room(
+        "entry",
+        "玄关",
+        rect_outline(),
+        vec![
+            area("a_shoes", "鞋柜", "cabinet", Shape::poly(vec![(80.0, 80.0), (500.0, 80.0), (500.0, 380.0), (340.0, 380.0), (340.0, 600.0), (80.0, 600.0)]), add("entry", "a_shoes", 2, 3, "鞋格", "rack", 10, &[&["拖鞋", "鞋油"], &["运动鞋"], &["雨靴"], &["鞋刷"], &["备用鞋带"], &[]]), vec![]),
+            area("a_coat", "挂衣区", "closet", rect(516.0, 80.0, 444.0, 240.0), add("entry", "a_coat", 2, 2, "挂衣格", "closet", 8, &[&["外套"], &["通勤包"], &["围巾"], &[]]), vec![]),
+            area("a_bench", "换鞋凳", "box", rect(516.0, 336.0, 444.0, 264.0), add("entry", "a_bench", 2, 2, "凳内格", "box", 6, &[&["购物袋"], &["折叠伞"], &[], &[]]), vec![]),
+        ],
+    );
+    let study = room(
+        "study",
+        "书房",
+        rect_outline(),
+        vec![
+            area("a_books", "书架墙", "shelf", rect(80.0, 80.0, 560.0, 330.0), add("study", "a_books", 3, 3, "书格", "shelf", 14, &[&["专业书"], &["笔记本"], &["文件盒"], &["画册"], &["工具书"], &["归档文件"], &["杂志"], &[], &[]]), vec![]),
+            area("a_files", "文件柜", "cabinet", rect(656.0, 80.0, 304.0, 330.0), add("study", "a_files", 1, 4, "文件格", "open", 8, &[&["合同"], &["发票"], &["说明书"], &[]]), vec![]),
+            area("a_desk", "书桌抽屉", "drawer", rect(80.0, 426.0, 880.0, 174.0), add("study", "a_desk", 4, 1, "抽屉", "drawer", 6, &[&["签字笔", "便签"], &["移动硬盘"], &["备用电池"], &[]]), vec![]),
+        ],
+    );
+    let balcony = room(
+        "balcony",
+        "阳台储物",
+        Shape::poly(vec![(60.0, 160.0), (220.0, 60.0), (820.0, 60.0), (980.0, 160.0), (980.0, 500.0), (820.0, 600.0), (220.0, 600.0), (60.0, 500.0)]),
+        vec![
+            area("a_clean", "清洁角", "custom", Shape::poly(vec![(80.0, 160.0), (160.0, 80.0), (460.0, 80.0), (460.0, 520.0), (160.0, 600.0), (80.0, 520.0)]), add("balcony", "a_clean", 2, 2, "清洁格", "custom", 8, &[&["拖把", "扫帚"], &["吸尘器头"], &["园艺手套"], &[]]), vec![]),
+            area("a_boxes", "杂物箱组", "box", rect(476.0, 80.0, 484.0, 240.0), add("balcony", "a_boxes", 2, 2, "箱格", "box", 10, &[&["工具盒"], &["备用灯泡"], &["折叠凳"], &[]]), vec![]),
+            area("a_spare", "备用区", "open", rect(476.0, 336.0, 484.0, 264.0), add("balcony", "a_spare", 2, 2, "备用格", "reserve", 12, &[&[], &[], &[], &[]]), vec![]),
+        ],
+    );
+    for n in ["冬季大衣", "相机包", "工具盒", "儿童绘本", "旅行收纳袋", "备用抱枕", "茶具套装", "运动护具"] {
+        items.push(tray_item(n));
+    }
+    Doc { rooms: vec![bedroom, living, kitchen, entry, study, balcony], items }
+}

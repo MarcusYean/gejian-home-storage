@@ -4,7 +4,12 @@
 
 # 构建过程的截图与一次性调试脚本
 .build/shots/
+.build/shots-rs/
 .build/debug.mjs
+.build/dbg*.mjs
+.build/debug-*.mjs
+.build/render_attrs.txt
+.build/rust_ids.txt
 
 # 本地临时凭据与 API 响应（绝不入库）
 .build/.gh_pat
@@ -17,3 +22,8 @@
 Thumbs.db
 node_modules/
 *.log
+
+# Rust 构建与运行时数据
+rust/target/
+rust/data/
+rust/.build/

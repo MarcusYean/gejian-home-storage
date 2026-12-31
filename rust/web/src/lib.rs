@@ -1616,11 +1616,11 @@ fn bind_splits() {
             };
             match which {
                 "left" => {
-                    let w = (base + pe.client_x() as f64 - x0).clamp(200.0, 460.0);
+                    let w = (base + pe.client_x() as f64 - x0).clamp(248.0, 460.0);
                     let _ = estyle(&root).set_property("--left-w", &format!("{:.0}px", w));
                 }
                 "right" => {
-                    let w = (base - (pe.client_x() as f64 - x0)).clamp(240.0, 460.0);
+                    let w = (base - (pe.client_x() as f64 - x0)).clamp(272.0, 460.0);
                     let _ = estyle(&root).set_property("--right-w", &format!("{:.0}px", w));
                 }
                 _ => {

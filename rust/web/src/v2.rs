@@ -479,7 +479,12 @@ fn render_ic_tags(selected: &[String]) {
 /// reset=false 时只追加识别到的标签，不清除用户手动勾选的标签。
 fn sync_ic_tags(reset: bool) -> usize {
     let name = value_of(&el("icName"));
-    let cat = value_of(&el("icCat"));
+    let cat_raw = value_of(&el("icCat"));
+    let cat = if cat_raw.trim().is_empty() {
+        seed::guess_cat(&name).to_string()
+    } else {
+        cat_raw.clone()
+    };
     let guessed = seed::guess_tags(&name, &cat);
     let mut chosen = if reset { Vec::new() } else { selected_create_tags() };
     for t in &guessed {
@@ -487,7 +492,7 @@ fn sync_ic_tags(reset: bool) -> usize {
             chosen.push(t.clone());
         }
     }
-    if name.trim().is_empty() && cat.trim().is_empty() {
+    if name.trim().is_empty() && cat_raw.trim().is_empty() {
         chosen.clear();
     }
     let existing: Vec<String> = with(|s| s.doc.all_tags());

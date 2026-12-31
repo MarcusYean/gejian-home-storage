@@ -51,6 +51,16 @@ pub struct State {
     pub undo: Vec<String>,
     pub redo: Vec<String>,
     pub view: View,
+    /// 批量管理模式（UI 态，不进撤销快照）
+    pub batch: bool,
+    pub batch_sel: Vec<(String, String)>,
+    /// 树内正在重命名的节点 (kind, id)
+    pub rename: Option<(String, String)>,
+    /// 托盘物品批量模式
+    pub item_batch: bool,
+    pub item_sel: Vec<String>,
+    /// 轮廓重绘目标 (kind, id)：room=房间轮廓 / area=区域边界 / zone=收纳格形状
+    pub redraw: Option<(String, String)>,
 }
 
 pub const BASE_W: f64 = 1040.0;
@@ -81,6 +91,12 @@ impl State {
             undo: vec![],
             redo: vec![],
             view: View { x: 0.0, y: 0.0, w: BASE_W, h: BASE_H },
+            batch: false,
+            batch_sel: vec![],
+            rename: None,
+            item_batch: false,
+            item_sel: vec![],
+            redraw: None,
         }
     }
 

@@ -110,8 +110,17 @@ svg{display:block}
 .dd-item span:last-child{color:var(--faint);font-size:12px;margin-left:auto}
 
 /* ---------- 三栏主体 ---------- */
-.main-grid{display:grid;grid-template-columns:238px minmax(0,1fr) 296px;gap:12px;
+.main-grid{display:grid;grid-template-columns:var(--left-w,238px) 18px minmax(0,1fr) 18px var(--right-w,296px);gap:0;
   padding:0 12px 12px;flex:1;min-height:0;background:var(--chrome)}
+.vsplit{position:relative;cursor:col-resize;touch-action:none}
+.vsplit::after{content:"";position:absolute;top:22%;bottom:22%;left:50%;width:4px;margin-left:-2px;
+  border-radius:4px;background:var(--line-2);opacity:0;transition:opacity .18s}
+.vsplit:hover::after,.vsplit.drag::after{opacity:1;background:var(--accent)}
+.hsplit{height:14px;margin:0 6px -4px;cursor:row-resize;position:relative;touch-action:none;flex:none}
+.hsplit::after{content:"";position:absolute;left:26%;right:26%;top:50%;height:4px;margin-top:-2px;
+  border-radius:4px;background:var(--line-2);opacity:0;transition:opacity .18s}
+.hsplit:hover::after,.hsplit.drag::after{opacity:1;background:var(--accent)}
+body.tray-collapsed .hsplit{display:none}
 .side{display:flex;flex-direction:column;min-height:0;overflow:hidden;
   background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel)}
 .side-scroll{overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin}
@@ -149,6 +158,35 @@ svg{display:block}
 .tree-caret:hover{background:var(--surface);color:var(--ink)}
 .tree-dot{width:6px;height:6px;border-radius:50%;background:var(--line-2);flex:none}
 .tree-row.lvl3.active .tree-dot{background:var(--accent)}
+.tree-row{cursor:pointer}
+.tree-more{width:27px;height:27px;border-radius:7px;display:grid;place-items:center;color:var(--faint);
+  opacity:0;transition:opacity .15s,background .15s;flex:none;margin-left:2px}
+.tree-row:hover .tree-more,.tree-more:focus-visible{opacity:1}
+.tree-more:hover{background:var(--accent-soft);color:var(--accent)}
+.tree-check{width:19px;height:19px;border-radius:6px;border:1.5px solid var(--line-2);display:grid;
+  place-items:center;flex:none;color:#fff;transition:all .15s;background:var(--surface)}
+.tree-check:hover{border-color:var(--accent)}
+.tree-check.on{background:var(--accent);border-color:var(--accent)}
+.tree-row.picked{background:var(--accent-tint);border:1px solid var(--accent)}
+.tree-rename{font:inherit;font-size:13.5px;flex:1;min-width:0;padding:3px 8px;border:1.5px solid var(--accent);
+  border-radius:7px;background:var(--surface);color:var(--ink);outline:none;height:28px}
+.tree-empty{padding:36px 18px;text-align:center}
+.tree-empty-ico{color:var(--faint);opacity:.45;margin-bottom:10px}
+.tree-empty-t{font-size:14px;font-weight:640;color:var(--muted)}
+.tree-empty-s{font-size:12px;color:var(--faint);margin-top:6px;line-height:1.7}
+.batch-bar{border-top:1px solid var(--line);background:var(--raised);padding:9px 14px;display:flex;
+  flex-direction:column;gap:8px;margin-top:4px}
+.batch-info{font-size:12.5px;color:var(--muted)}
+.batch-info b{color:var(--ink);font-size:14px;margin-right:2px}
+.batch-actions{display:flex;gap:8px}
+.batch-del{flex:1;min-height:40px;border-radius:9px;border:1px solid #e3b7ae;background:var(--surface);
+  color:#b05747;font-weight:620;font-size:13px;cursor:pointer;transition:background .15s}
+.batch-del:hover{background:#f8ece8}
+[data-theme="dark"] .batch-del{border-color:#6b4038;color:#e5a396}
+[data-theme="dark"] .batch-del:hover{background:#3a2a27}
+.batch-exit{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line-2);
+  background:var(--surface);color:var(--muted);font-size:13px;cursor:pointer}
+.batch-exit:hover{color:var(--ink);border-color:var(--accent)}
 .crumb{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--faint);
   margin-bottom:3px;min-height:18px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden;max-width:100%}
 .crumb button{color:var(--muted);text-decoration:underline;text-underline-offset:2px;min-height:18px}
@@ -273,6 +311,34 @@ svg{display:block}
   color:var(--accent-2);font-size:12.5px;flex:none}
 /* ---------- 区域快速切换 ---------- */
 #areaMenu{position:fixed;z-index:95;min-width:190px}
+.row-menu{position:fixed;z-index:225;min-width:172px;background:var(--surface);border:1px solid var(--line-2);
+  border-radius:13px;box-shadow:var(--shadow);padding:5px;display:flex;flex-direction:column;gap:1px}
+.rm-title{font-size:12px;color:var(--faint);padding:8px 10px 6px;border-bottom:1px solid var(--line);
+  margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.row-menu button{display:flex;align-items:center;gap:9px;border:0;background:none;text-align:left;
+  padding:9px 10px;border-radius:8px;font-size:13px;color:var(--ink);cursor:pointer;min-height:42px}
+.row-menu button:hover{background:var(--accent-tint)}
+.row-menu button.danger{color:#b05747}
+.row-menu button.danger:hover{background:#f8ece8}
+[data-theme="dark"] .row-menu button.danger{color:#e5a396}
+[data-theme="dark"] .row-menu button.danger:hover{background:#3a2a27}
+.modal.confirm-modal{width:min(430px,calc(100vw - 36px));max-height:none;z-index:210}
+.confirm-ico{width:42px;height:42px;border-radius:13px;background:#f8ece8;color:#b05747;display:grid;
+  place-items:center;font-weight:800;font-size:20px;margin:20px 24px 0}
+[data-theme="dark"] .confirm-ico{background:#3a2a27;color:#e5a396}
+.confirm-modal h3{margin:14px 24px 6px;font-size:16.5px}
+.confirm-modal p{margin:0 24px;font-size:13px;color:var(--muted);line-height:1.75}
+.confirm-actions{display:flex;gap:10px;margin:18px 24px 22px}
+.confirm-actions .pill-btn{flex:1;justify-content:center;min-height:42px}
+#confirmOk{background:#b05747;border-color:#b05747;color:#fff}
+#confirmOk:hover{opacity:.9}
+.tray-batch-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px dashed var(--accent);
+  border-radius:10px;background:var(--accent-tint);margin-bottom:8px;flex:none}
+.tray-batch-bar .batch-info{flex:1;min-width:0}
+.tray-batch-bar .batch-del,.tray-batch-bar .batch-exit{min-height:34px;flex:none;font-size:12.5px}
+.tray-batch-bar .batch-del{padding:0 12px}
+.tray-batch-bar .batch-exit{padding:0 10px}
+.tray-card.picked{border-color:var(--accent);background:var(--accent-tint)}
 .dd-item .dd-check{margin-left:auto;color:var(--accent)}
 
 /* SVG 交互态 */
@@ -301,7 +367,21 @@ svg{display:block}
   color:#fff;font-size:13px}
 
 /* ---------- 底部托盘 ---------- */
-.tray{flex:none;padding:12px 14px 14px;border-top:1px solid var(--line);margin-top:12px}
+.tray{flex:none;height:var(--tray-h,auto);min-height:52px;padding:12px 14px 14px;border-top:1px solid var(--line);
+  margin-top:12px;display:flex;flex-direction:column;transition:height .2s}
+body.tray-collapsed .tray{height:46px!important;min-height:0;padding:8px 14px;overflow:hidden}
+body.tray-collapsed .tray-list,body.tray-collapsed #trayBatchBar{display:none}
+.tray-tools{display:flex;align-items:center;gap:5px;flex:none}
+.tray-tool{height:28px;display:flex;align-items:center;gap:4px;padding:0 9px;border-radius:8px;
+  border:1px solid var(--line-2);background:var(--surface);font-size:12px;color:var(--muted);
+  transition:all .16s;white-space:nowrap;cursor:pointer}
+.tray-tool:hover{border-color:var(--accent);color:var(--accent)}
+.tray-tool.is-on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.tray-tool svg{flex:none}
+body.tray-right .tray{height:auto;max-height:38vh;margin-top:12px}
+body.tray-right .tray-list{flex-direction:column;overflow-x:hidden;overflow-y:auto;max-height:24vh}
+body.tray-right .tray-card{max-width:none;min-width:0;width:100%}
+body.tray-right #trayBatchBar .batch-actions{flex-wrap:wrap}
 .tray-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
 .tray-title{font-size:13px;font-weight:600}
 .tray-hint{font-size:12px;color:var(--faint)}
@@ -444,6 +524,10 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
     transform:translateX(-101%)}
   #rightPanel{width:min(340px,88vw);border-radius:16px 0 0 16px;transform:translateX(101%)}
   #leftPanel.open,#rightPanel.open{transform:translateX(0)}
+  .vsplit{display:none}
+  .main-grid{display:block}
+  .hsplit{display:none}
+  .tray-tools .tray-tool{min-width:40px;min-height:34px;justify-content:center}
   .side .drawer-head{display:flex}
   .center-col{height:100%;border:0;border-radius:0;padding-bottom:164px}
   .canvas-head{padding:10px 16px 8px}
@@ -563,6 +647,14 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <div class="side-foot" style="border-top:0;padding:4px 14px 10px;display:flex;gap:8px">
           <button id="addSpaceBtn" class="ghost-btn"><span data-icon="plus"></span>新建房间</button>
           <button id="addAreaBtn" class="ghost-btn"><span data-icon="rect"></span>新建区域</button>
+          <button id="batchBtn" class="ghost-btn"><span data-icon="check"></span>批量管理</button>
+          <div id="batchBar" class="batch-bar" hidden>
+            <div class="batch-info"><b id="batchCount">0</b>已选 <span id="batchDetail"></span></div>
+            <div class="batch-actions">
+              <button id="batchDelete" class="batch-del">删除所选</button>
+              <button id="batchExit" class="batch-exit">退出</button>
+            </div>
+          </div>
         </div>
         <div class="sec-head" style="margin-top:6px;border-top:1px solid var(--line);padding-top:16px">
           <span class="sec-title">图层</span><span class="sec-count">可见 / 锁定</span>
@@ -571,6 +663,8 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
       </div>
       <div class="side-foot" style="display:none"></div>
     </aside>
+
+    <div class="vsplit" id="vSplitL" role="separator" aria-orientation="vertical" aria-label="拖动调整左栏宽度" title="拖动调整宽度"></div>
 
     <!-- 中栏 -->
     <main class="center-col">
@@ -626,10 +720,22 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         </div>
       </div>
 
+      <div class="hsplit" id="hSplit" role="separator" aria-orientation="horizontal" aria-label="拖动调整托盘高度" title="拖动调整托盘高度"></div>
       <div class="tray">
         <div class="tray-head">
-          <span class="tray-title">待收纳物品 <span id="trayCount" class="num u-faint" style="font-weight:400"></span></span>
-          <span class="tray-hint">拖入分区，或点选物品后点击目标分区</span>
+          <span class="tray-title" title="拖入分区，或点选物品后点击目标分区">待收纳物品 <span id="trayCount" class="num u-faint" style="font-weight:400"></span></span>
+          <div class="tray-tools">
+            <button id="trayAddBtn" class="tray-tool" title="新建物品"><span data-icon="plus"></span>新建</button>
+            <button id="trayBatchBtn" class="tray-tool" title="批量操作托盘物品">批量</button>
+            <button id="trayDockBtn" class="tray-tool" title="在底部与右侧面板之间切换位置">右侧</button>
+            <button id="trayFoldBtn" class="tray-tool" title="收起/展开托盘">收起</button>
+          </div>
+        </div>
+        <div id="trayBatchBar" class="tray-batch-bar" hidden>
+          <div class="batch-info"><b id="trayBatchCount">0</b>已选物品</div>
+          <button id="trayBatchPlace" class="batch-exit" title="把选中物品放入当前选中的收纳格">放入当前格</button>
+          <button id="trayBatchDel" class="batch-del">删除</button>
+          <button id="trayBatchExit" class="batch-exit">退出</button>
         </div>
         <div id="armedBar" class="armed-bar">
           <span data-icon="hand"></span><span id="armedText"></span>
@@ -638,6 +744,8 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <div id="trayList" class="tray-list"></div>
       </div>
     </main>
+
+    <div class="vsplit" id="vSplitR" role="separator" aria-orientation="vertical" aria-label="拖动调整右栏宽度" title="拖动调整宽度"></div>
 
     <!-- 右栏 -->
     <aside id="rightPanel" class="side" aria-label="分区属性面板">
@@ -667,7 +775,41 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
 <div id="tplScrim" class="scrim"></div>
 <div id="itemScrim" class="scrim"></div>
 <div id="areaMenu" class="dropdown" hidden></div>
+<div id="rowMenu" class="row-menu" hidden></div>
 <input id="photoInput" type="file" accept="image/*" hidden>
+
+<!-- 删除确认 -->
+<div id="confirmScrim" class="scrim"></div>
+<div id="confirmModal" class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="confirm-ico" aria-hidden="true">!</div>
+  <h3 id="confirmTitle">确认删除</h3>
+  <p id="confirmText"></p>
+  <div class="confirm-actions">
+    <button id="confirmCancel" class="pill-btn">取消</button>
+    <button id="confirmOk" class="pill-btn">确认删除</button>
+  </div>
+</div>
+
+<!-- 新建物品 -->
+<div id="itemNewScrim" class="scrim"></div>
+<div id="itemNewModal" class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="itemNewTitle">
+  <div class="modal-head" style="padding-bottom:0">
+    <div>
+      <h2 id="itemNewTitle" style="font-size:17px">新建物品</h2>
+      <p class="item-path">创建后出现在待收纳托盘，可拖入任意收纳格</p>
+    </div>
+    <button id="itemNewClose" class="icon-btn" aria-label="关闭"></button>
+  </div>
+  <div class="prop" style="padding:4px 24px 0">
+    <div class="field"><div class="field-label"><span>名称</span><span>必填</span></div><input id="newItemName" class="field-input" maxlength="20" placeholder="例如：羽绒枕"></div>
+    <div class="field"><div class="field-label"><span>类别</span><span>留空自动识别</span></div><input id="newItemCat" class="field-input" maxlength="10" placeholder="例如：床品"></div>
+    <div class="field"><div class="field-label"><span>备注</span><span>可选</span></div><textarea id="newItemNote" class="field-input" rows="2" placeholder="颜色、数量、注意事项…" style="height:auto"></textarea></div>
+  </div>
+  <div class="confirm-actions">
+    <button id="itemNewCancel" class="pill-btn">取消</button>
+    <button id="itemNewOk" class="pill-btn primary">创建物品</button>
+  </div>
+</div>
 
 <!-- 模板库弹窗 -->
 <div id="tplModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="tplTitle">

@@ -99,6 +99,7 @@ pub fn icon(name: &str, size: u32) -> String {
         "layers" => r#"<path d="M10 2.8 2.5 7 10 11.2 17.5 7 10 2.8Z"/><path d="M2.5 11 10 15.2 17.5 11M2.5 14.2 10 18.4l7.5-4.2"/>"#,
         "canvas" => r#"<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M7 3.5v13M12 3.5v13M2.5 8.5h15M2.5 12.5h15"/>"#,
         "tag" => r#"<path d="M3 10 10 3h7v7l-7 7-7-7Z"/><circle cx="13.5" cy="6.5" r="1.1"/>"#,
+        "edit" => r#"<path d="M13.3 3.7a1.6 1.6 0 0 1 2.3 2.3L6.4 15.2l-3 .7.7-3 9.2-9.2Z"/>"#,
         "trash" => r#"<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>"#,
         "arrow" => r#"<path d="M4 10h11m-4-4 4 4-4 4"/>"#,
         "check" => r#"<path d="M4 10.5 8 14l8-9"/>"#,
@@ -391,34 +392,89 @@ pub fn toolbar(s: &State) -> String {
 }
 
 /* ------------------------------------------------------------ 空间树与图层 */
+/// 批量模式下行的前缀勾选框；普通模式下的「⋯」更多按钮
+fn row_prefix(s: &State, kind: &str, id: &str) -> String {
+    if s.batch {
+        let on = s.batch_sel.iter().any(|(a, b)| a == kind && b == id);
+        format!(
+            r#"<span class="tree-check{on}" data-act="batch" data-kind="{k}" data-id="{id}" role="button" aria-label="选择">{c}</span>"#,
+            on = if on { " on" } else { "" }, k = kind, id = id,
+            c = if on { icon("check", 13) } else { String::new() }
+        )
+    } else {
+        String::new()
+    }
+}
+fn row_suffix(s: &State, kind: &str, id: &str) -> String {
+    if s.batch {
+        String::new()
+    } else {
+        format!(
+            r#"<span class="tree-more" data-act="row-menu" data-kind="{k}" data-id="{id}" role="button" title="重命名 / 删除" aria-label="更多操作">{m}</span>"#,
+            k = kind, id = id, m = icon("more", 15)
+        )
+    }
+}
+fn name_part(s: &State, kind: &str, id: &str, name: &str) -> String {
+    if matches!(&s.rename, Some((a, b)) if a == kind && b == id) {
+        format!(
+            r#"<input class="tree-rename" data-rename="{k}:{id}" value="{v}" maxlength="20" aria-label="重命名">"#,
+            k = kind, id = id, v = esc(name)
+        )
+    } else {
+        format!(r#"<span class="tree-name">{}</span>"#, esc(name))
+    }
+}
+
 pub fn tree(s: &State) -> String {
+    if s.doc.rooms.is_empty() {
+        return format!(
+            r#"<div class="tree-empty"><div class="tree-empty-ico">{i}</div><div class="tree-empty-t">还没有房间</div><div class="tree-empty-s">点下方「新建房间」开始规划<br>或在上方用「批量管理」整理层级</div></div>"#,
+            i = icon("layers", 26)
+        );
+    }
+    let b = s.batch;
+    let picked = |k: &str, id: &str| b && s.batch_sel.iter().any(|(a, c)| a == k && c == id);
     let mut h = String::new();
     for room in &s.doc.rooms {
-        let open = s.expanded_rooms.get(&room.id).copied().unwrap_or(false);
-        let active = room.id == s.active_space;
+        h.push_str(r#"<div class="tree-group">"#);
+        let open = b || s.expanded_rooms.get(&room.id).copied().unwrap_or(false);
+        let active = !b && room.id == s.active_space;
+        let rid = room.id.as_str();
         let _ = write!(
             h,
-            r#"<div class="tree-group"><button class="tree-row{a}" data-room="{rid}"><span class="tree-ico">{i}</span><span class="tree-name">{rn}</span><span class="tree-badge num">{n} 区</span><span class="tree-caret{c}" data-caret="room:{rid}">{ch}</span></button>"#,
-            a = if active { " active" } else { "" }, rid = room.id, i = icon("layers", 16), rn = esc(&room.name), n = room.areas.len(),
-            c = if open { "" } else { " closed" }, ch = icon("chev", 14)
+            r#"<div class="tree-row{a}{p}" data-room="{rid}" role="button" tabindex="0">{ck}<span class="tree-ico">{i}</span>{nm}<span class="tree-badge num">{n} 区</span>{c}{m}</div>"#,
+            a = if active { " active" } else { "" }, p = if picked("room", rid) { " picked" } else { "" }, rid = rid,
+            ck = row_prefix(s, "room", rid), i = icon("layers", 16), nm = name_part(s, "room", rid, &room.name),
+            n = room.areas.len(),
+            c = if b { String::new() } else { format!(r#"<span class="tree-caret{cc}" data-caret="room:{rid}">{ch}</span>"#, cc = if open { "" } else { " closed" }, ch = icon("chev", 14), rid = rid) },
+            m = row_suffix(s, "room", rid)
         );
         if open {
             for a in &room.areas {
-                let a_open = s.expanded_areas.get(&a.id).copied().unwrap_or(false);
-                let a_active = active && a.id == s.active_area && s.view_mode == ViewMode::Area;
+                let a_open = b || s.expanded_areas.get(&a.id).copied().unwrap_or(false);
+                let a_active = !b && active && a.id == s.active_area && s.view_mode == ViewMode::Area;
+                let aid = a.id.as_str();
                 let _ = write!(
                     h,
-                    r#"<button class="tree-row lvl2{a}" data-area="{aid}" data-room="{rid}"><span class="tree-ico">{i}</span><span class="tree-name">{an}</span><span class="tree-badge num">{n} 格</span><span class="tree-caret{c}" data-caret="area:{aid}">{ch}</span></button>"#,
-                    a = if a_active { " active" } else { "" }, aid = a.id, rid = room.id, i = icon("rect", 15), an = esc(&a.name), n = a.zones.len(),
-                    c = if a_open { "" } else { " closed" }, ch = icon("chev", 14)
+                    r#"<div class="tree-row lvl2{a}{p}" data-area="{aid}" data-room="{rid}" role="button" tabindex="0">{ck}<span class="tree-ico">{i}</span>{nm}<span class="tree-badge num">{n} 格</span>{c}{m}</div>"#,
+                    a = if a_active { " active" } else { "" }, p = if picked("area", aid) { " picked" } else { "" }, aid = aid, rid = rid,
+                    ck = row_prefix(s, "area", aid), i = icon("rect", 15), nm = name_part(s, "area", aid, &a.name),
+                    n = a.zones.len(),
+                    c = if b { String::new() } else { format!(r#"<span class="tree-caret{cc}" data-caret="area:{aid}">{ch}</span>"#, cc = if a_open { "" } else { " closed" }, ch = icon("chev", 14), aid = aid) },
+                    m = row_suffix(s, "area", aid)
                 );
                 if a_open {
                     for z in &a.zones {
-                        let z_active = a_active && s.selected_zone.as_deref() == Some(z.id.as_str());
+                        let z_active = !b && a_active && s.selected_zone.as_deref() == Some(z.id.as_str());
+                        let zid = z.id.as_str();
                         let _ = write!(
                             h,
-                            r#"<button class="tree-row lvl3{a}" data-zone="{zid}" data-area="{aid}" data-room="{rid}"><span class="tree-dot"></span><span class="tree-name">{zn}</span><span class="tree-badge num">{n} 件</span></button>"#,
-                            a = if z_active { " active" } else { "" }, zid = z.id, aid = a.id, rid = room.id, zn = esc(&z.name), n = s.doc.items_in(&z.id).len()
+                            r#"<div class="tree-row lvl3{a}{p}" data-zone="{zid}" data-area="{aid}" data-room="{rid}" role="button" tabindex="0">{ck}<span class="tree-dot"></span>{nm}<span class="tree-badge num">{n} 件</span>{m}</div>"#,
+                            a = if z_active { " active" } else { "" }, p = if picked("zone", zid) { " picked" } else { "" }, zid = zid, aid = aid, rid = rid,
+                            ck = row_prefix(s, "zone", zid), nm = name_part(s, "zone", zid, &z.name),
+                            n = s.doc.items_in(&z.id).len(),
+                            m = row_suffix(s, "zone", zid)
                         );
                     }
                 }
@@ -488,12 +544,13 @@ pub fn props_area(s: &State) -> Option<String> {
     <div class="tag-add"><input data-field="tag" placeholder="输入后回车添加" maxlength="10"><button data-act="tag-add">添加</button></div></div>
   <div class="field"><div class="field-label"><span>备注</span><span>可直接编辑</span></div><textarea class="field-input" data-field="note" placeholder="记录用途、取用频次或注意事项…">{note}</textarea></div>
   <div class="field" style="margin-bottom:8px"><div class="field-label"><span>格内物品</span><span class="num">{cnt} 件</span></div>{list}</div>
+  <button class="ghost-btn" data-act="clear-zone" style="color:var(--muted);margin-top:2px">{ar2}全部移回托盘</button>
   <button class="ghost-btn" data-act="delete-zone" style="color:var(--muted);margin-top:6px">{tr}删除该收纳格</button>
 </div>"##,
         room = esc(&room.name), area = esc(&a.name), gi = icon("grid", 19),
         shape = if z.shape.is_poly() { "异形格" } else { "矩形格" }, w = n(r.w * 0.5), hh = n(r.h * 0.5), kind = cell_type(&z.kind),
         name = esc(&z.name), pct = pct_of(its.len(), z.cap), bar = cap_bar(its.len(), z.cap), cnt = its.len(), cap = z.cap,
-        mi = icon("minus", 14), pl = icon("plus", 14), tn = z.tags.len(), tags = tags, note = esc(&z.note), list = list, tr = icon("trash", 15)
+        mi = icon("minus", 14), pl = icon("plus", 14), tn = z.tags.len(), tags = tags, note = esc(&z.note), list = list, tr = icon("trash", 15), ar2 = icon("arrow", 15)
     ))
 }
 
@@ -523,9 +580,10 @@ pub fn props_room(s: &State) -> String {
     <div class="cap-meta"><span class="num">{na} 区域 · {cells} 收纳格 · 已放 {used} / {cap} 件</span></div></div>
   <div class="field" style="margin-bottom:8px"><div class="field-label"><span>房间内区域</span><span>点击进入切分</span></div>{rows}</div>
   <div style="font-size:12.5px;color:var(--faint);line-height:1.7;padding:2px 0 8px">点击画布中的区域轮廓，或在此进入区域，即可在其边界内自由切分任意数量的收纳格。</div>
+  <button class="ghost-btn" data-act="redraw-room" style="color:var(--muted)">{re}重绘房间轮廓（矩形 / 异形）</button>
 </div>"##,
         rn = esc(&room.name), li = icon("layers", 19),
-        ol = if room.outline.is_poly() { "异形房间轮廓" } else { "矩形房间轮廓" }, na = room.areas.len(),
+        ol = if room.outline.is_poly() { "异形房间轮廓" } else { "矩形房间轮廓" }, na = room.areas.len(), re = icon("rect", 15),
         pct = pct, cells = cells, used = used, cap = cap, rows = rows
     )
 }
@@ -534,16 +592,27 @@ pub fn props_room(s: &State) -> String {
 pub fn tray(s: &State) -> String {
     let list = s.tray();
     if list.is_empty() {
-        return r#"<div class="tray-empty">所有物品都已放入收纳格 · 可在右侧清单中移回托盘</div>"#.to_string();
+        return r#"<div class="tray-empty">托盘暂无物品 · 点右上角「新建」添加，或从收纳格移回</div>"#.to_string();
     }
+    let b = s.item_batch;
     let mut h = String::new();
     for it in list {
-        let _ = write!(
-            h,
-            r#"<button class="tray-card{a}" data-item="{id}"><span class="tray-ico">{th}</span><span style="min-width:0;flex:1"><span class="tray-name" style="display:block">{n}</span><span class="tray-cat" style="display:block">{c} · 待收纳{ph}</span></span><span class="tray-info" data-item-info="{id}" title="查看物品 / 上传照片">{im}</span></button>"#,
-            a = if s.armed.as_deref() == Some(it.id.as_str()) { " armed" } else { "" }, id = it.id, th = photo_thumb(it, 26), n = esc(&it.name), c = esc(&it.cat),
-            ph = if it.photo { " · 有照片" } else { "" }, im = icon("image", 15)
-        );
+        if b {
+            let on = s.item_sel.iter().any(|x| x == &it.id);
+            let _ = write!(
+                h,
+                r#"<button class="tray-card{p}" data-item="{id}"><span class="tree-check{on}" data-tray-check="{id}" aria-label="选择">{c}</span><span class="tray-ico">{th}</span><span style="min-width:0;flex:1"><span class="tray-name" style="display:block">{n}</span><span class="tray-cat" style="display:block">{cat} · 待收纳</span></span></button>"#,
+                p = if on { " picked" } else { "" }, id = it.id, on = if on { " on" } else { "" }, c = if on { icon("check", 13) } else { String::new() },
+                th = photo_thumb(it, 26), n = esc(&it.name), cat = esc(&it.cat)
+            );
+        } else {
+            let _ = write!(
+                h,
+                r#"<button class="tray-card{a}" data-item="{id}"><span class="tray-ico">{th}</span><span style="min-width:0;flex:1"><span class="tray-name" style="display:block">{n}</span><span class="tray-cat" style="display:block">{c} · 待收纳{ph}</span></span><span class="tray-info" data-item-info="{id}" title="查看物品 / 上传照片">{im}</span></button>"#,
+                a = if s.armed.as_deref() == Some(it.id.as_str()) { " armed" } else { "" }, id = it.id, th = photo_thumb(it, 26), n = esc(&it.name), c = esc(&it.cat),
+                ph = if it.photo { " · 有照片" } else { "" }, im = icon("image", 15)
+            );
+        }
     }
     h
 }
@@ -565,6 +634,9 @@ pub fn crumb(s: &State) -> String {
 }
 
 pub fn title(s: &State) -> String {
+    if s.doc.rooms.is_empty() {
+        return "尚无房间 · 从左侧新建".into();
+    }
     let room = s.room().map(|r| r.name.clone()).unwrap_or_default();
     match s.view_mode {
         ViewMode::Room => format!("{} · 房间概览", room),
@@ -838,13 +910,14 @@ pub fn item_modal(s: &State, id: &str) -> Option<(String, String, String)> {
         r##"<div><div class="item-photo">{photo}</div><div class="ph-actions"><button class="ph-btn primary" data-photo="upload">{ii}{up}</button>{rm}</div>{sw}</div>
 <div><div class="item-loc">{li}<span>{loc}</span></div>
   <div class="field"><div class="field-label"><span>物品名称</span><span>可直接编辑</span></div><input class="field-input" data-item-field="name" value="{name}" maxlength="20"></div>
-  <div class="field"><div class="field-label"><span>类别</span><span>{cat}</span></div><span class="chip accent">{cat}</span></div>
+  <div class="field"><div class="field-label"><span>类别</span><span>可直接编辑</span></div><input class="field-input" data-item-field="cat" value="{cat}" maxlength="10"></div>
   <div class="field"><div class="field-label"><span>物品备注</span><span>可直接编辑</span></div><textarea class="field-input" data-item-field="note" placeholder="例如：保修卡、购买日期、取用频次…">{note}</textarea></div>
   <button class="ghost-btn" data-item-act="back">{ar}{back}</button>
+  <button class="ghost-btn" data-item-act="delete" style="color:#b05747;margin-top:8px">{tr}删除该物品（不可撤销）</button>
   <div class="item-note">所有修改会自动保存到 NAS；同格物品可在左侧缩略图间切换。</div>
 </div>"##,
         photo = photo, ii = icon("image", 15), up = if it.photo { "更换照片" } else { "上传照片" }, rm = remove, sw = switcher,
-        li = icon("layers", 15), loc = esc(&loc), name = esc(&it.name), cat = esc(&it.cat), note = esc(&it.note), ar = icon("arrow", 15),
+        li = icon("layers", 15), loc = esc(&loc), name = esc(&it.name), cat = esc(&it.cat), note = esc(&it.note), ar = icon("arrow", 15), tr = icon("trash", 15),
         back = if it.zone.is_some() { "移回待收纳托盘" } else { "放入收纳格（先选中物品）" }
     );
     Some((it.name.clone(), loc, body))

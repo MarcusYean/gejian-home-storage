@@ -258,7 +258,114 @@ if (ready) {
   }
   check('带照片的三种导出均无异常', page.consoleErrors.length === 0, page.consoleErrors.join(' | '));
 
+  /* 16b. 三级节点增删改 + 批量 */
+  await page.eval(() => localStorage.clear());
+  await mouse('#spaceTree [data-room="bedroom"] .tree-more');
+  check('树行「⋯」菜单打开', await page.eval(() => !document.querySelector('#rowMenu').hidden));
+  await mouse('#rowMenu [data-rm="rename"]');
+  await page.eval(() => { const i = document.querySelector('input[data-rename]'); i.value = '主卧改'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await new Promise(r => setTimeout(r, 250));
+  check('房间重命名生效', (await page.eval(() => document.querySelector('#spaceTree [data-room=\"bedroom\"] .tree-name').textContent)) === '主卧改');
+  await mouse('#spaceTree [data-room="bedroom"] .tree-more');
+  await mouse('#rowMenu [data-rm="rename"]');
+  await page.eval(() => { const i = document.querySelector('input[data-rename]'); i.value = '主卧'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await new Promise(r => setTimeout(r, 200));
+
+  await mouse('#spaceTree [data-area="a_shelfwall"] .tree-more');
+  await mouse('#rowMenu [data-rm="delete"]');
+  check('删除弹确认框', await page.eval(() => document.querySelector('#confirmModal').classList.contains('show')));
+  await mouse('#confirmOk');
+  await new Promise(r => setTimeout(r, 300));
+  const afterAreaDel = await page.eval(() => ({
+    areas: document.querySelectorAll('#spaceTree [data-room=\"bedroom\"][data-area]:not([data-zone])').length,
+    tray: document.querySelectorAll('#trayList [data-item]').length
+  }));
+  check('删除区域：物品退回托盘、数量减少', afterAreaDel.areas === 3 && afterAreaDel.tray >= 12, JSON.stringify(afterAreaDel));
+  await mouse('#undoBtn');
+  await new Promise(r => setTimeout(r, 250));
+  check('撤销恢复被删区域', (await page.eval(() => document.querySelectorAll('#spaceTree [data-room=\"bedroom\"][data-area]:not([data-zone])').length)) === 4);
+
+  await mouse('#batchBtn');
+  const batchUi = await page.eval(() => ({ bar: !document.querySelector('#batchBar').hidden, checks: document.querySelectorAll('#spaceTree .tree-check').length }));
+  check('批量模式：显示勾选框与操作条', batchUi.bar && batchUi.checks > 20, JSON.stringify(batchUi));
+  await mouse('#spaceTree [data-zone="z_t1"]');
+  await mouse('#spaceTree [data-zone="z_t2"]');
+  const picked = await page.eval(() => document.querySelectorAll('#spaceTree .tree-row.picked').length);
+  check('批量勾选生效', picked === 2, 'picked=' + picked);
+  await mouse('#batchDelete');
+  await mouse('#confirmOk');
+  await new Promise(r => setTimeout(r, 300));
+  const afterBatch = await page.eval(() => ({ zones: document.querySelectorAll('#scene [data-zone]').length, bar: document.querySelector('#batchBar').hidden }));
+  check('批量删除 2 个收纳格', afterBatch.zones === 4 && afterBatch.bar, JSON.stringify(afterBatch));
+  await mouse('#undoBtn');
+  await new Promise(r => setTimeout(r, 250));
+  check('撤销恢复批量删除', (await page.eval(() => document.querySelectorAll('#scene [data-zone]').length)) === 6);
+
+  /* 16c. 物品增删改查 + 托盘批量 */
+  const tray0 = await page.eval(() => document.querySelectorAll('#trayList [data-item]').length);
+  await mouse('#trayAddBtn');
+  await page.eval(() => { document.querySelector('#newItemName').value = '测试抱枕'; document.querySelector('#newItemCat').value = '测试类'; });
+  await mouse('#itemNewOk');
+  await new Promise(r => setTimeout(r, 250));
+  const created = await page.eval(() => ({ n: document.querySelectorAll('#trayList [data-item]').length, last: (document.querySelector('#trayList [data-item]:last-child') || {}).textContent || '' }));
+  check('新建物品进入托盘', created.n === tray0 + 1 && /测试抱枕/.test(created.last), JSON.stringify(created));
+  await mouse('#trayList [data-item]:last-child [data-item-info]');
+  await page.eval(() => { const i = document.querySelector('[data-item-field=\"cat\"]'); i.value = '新品类'; i.dispatchEvent(new Event('change', { bubbles: true })); });
+  await new Promise(r => setTimeout(r, 200));
+  check('物品类别可编辑', (await page.eval(() => (document.querySelector('[data-item-field=\"cat\"]') || {}).value)) === '新品类');
+  await mouse('[data-item-act=\"delete\"]');
+  await mouse('#confirmOk');
+  await new Promise(r => setTimeout(r, 300));
+  check('永久删除物品', (await page.eval(() => document.querySelectorAll('#trayList [data-item]').length)) === tray0);
+
+  await mouse('#trayBatchBtn');
+  await mouse('#trayList [data-item]:nth-child(1)');
+  await mouse('#trayList [data-item]:nth-child(2)');
+  check('托盘批量勾选与操作条', await page.eval(() => !document.querySelector('#trayBatchBar').hidden && document.querySelector('#trayBatchCount').textContent === '2'));
+  await mouse('#spaceTree [data-zone="z_t6"]');
+  await mouse('#trayBatchPlace');
+  await new Promise(r => setTimeout(r, 300));
+  const placedBatch = await page.eval(() => ({ tray: document.querySelectorAll('#trayList [data-item]').length, bar: document.querySelector('#trayBatchBar').hidden }));
+  check('批量放入当前收纳格', placedBatch.tray === tray0 - 2 && placedBatch.bar, JSON.stringify(placedBatch));
+  await mouse('#trayBatchBtn');
+  await mouse('#trayList [data-item]:nth-child(1)');
+  await mouse('#trayBatchDel');
+  await mouse('#confirmOk');
+  await new Promise(r => setTimeout(r, 300));
+  check('托盘批量删除', (await page.eval(() => document.querySelectorAll('#trayList [data-item]').length)) === tray0 - 3);
+  await mouse('#undoBtn');
+  await new Promise(r => setTimeout(r, 250));
+
+  /* 16d. 轮廓重绘 */
+  await mouse('#backRoomBtn');
+  const beforeOutline = await page.eval(async () => { const j = await (await fetch('/api/state')).json(); const r = j.rooms.find(x => x.id === 'bedroom'); return r.outline.w; });
+  await mouse('[data-act=\"redraw-room\"]');
+  const cw = await page.eval(() => { const r = document.querySelector('#plan').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await drag(cw.x + 30, cw.y + 40, cw.x + cw.w * 0.92, cw.y + cw.h * 0.92);
+  await new Promise(r => setTimeout(r, 1600));
+  const afterOutline = await page.eval(async () => { const j = await (await fetch('/api/state')).json(); const r = j.rooms.find(x => x.id === 'bedroom'); return r.outline.w; });
+  check('房间轮廓重绘生效', afterOutline !== beforeOutline && afterOutline > 700, beforeOutline + ' -> ' + afterOutline);
+  await mouse('#undoBtn');
+
+  /* 16e. 布局自定义 */
+  await mouse('#trayDockBtn');
+  const docked = await page.eval(() => document.body.classList.contains('tray-right') && !!document.querySelector('#rightPanel .tray'));
+  check('托盘可停靠到右栏', docked);
+  await mouse('#trayDockBtn');
+  check('托盘回到底部', await page.eval(() => !document.body.classList.contains('tray-right') && !!document.querySelector('main.center-col .tray')));
+  await mouse('#trayFoldBtn');
+  check('托盘可折叠', await page.eval(() => document.body.classList.contains('tray-collapsed')));
+  await mouse('#trayFoldBtn');
+  const lw0 = await page.eval(() => document.querySelector('#leftPanel').getBoundingClientRect().width);
+  const sp = await page.eval(() => { const r = document.querySelector('#vSplitL').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await drag(sp.x, sp.y, sp.x + 70, sp.y);
+  const lw1 = await page.eval(() => document.querySelector('#leftPanel').getBoundingClientRect().width);
+  check('左栏宽度可拖拽调整并记忆', lw1 > lw0 + 40, lw0 + ' -> ' + lw1);
+  await page.eval(() => { localStorage.clear(); });
+
   /* 17. 三档截图与响应式 */
+  await mouse('#spaceTree [data-area="a_tatami"]');
+  await new Promise(r => setTimeout(r, 300));
   await page.screenshot({ path: resolve(root, '.build/shots-rs/desktop.jpg') });
   await page.setViewport({ width: 768, height: 1024 });
   await new Promise(r => setTimeout(r, 400));

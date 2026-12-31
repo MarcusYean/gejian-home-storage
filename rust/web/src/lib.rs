@@ -398,6 +398,7 @@ fn render_head() {
 fn render_tree() {
     set_text("spaceCount", &with(|s| render::tree_count(s)));
     set_html("spaceTree", &with(|s| render::tree(s)));
+    update_batch_bar();
 }
 
 fn render_props() {
@@ -434,6 +435,7 @@ fn render_tray() {
     el("armedBar").class_list().toggle_with_force("show", armed).ok();
     set_text("armedText", &text);
     set_html("trayList", &html);
+    update_tray_batch_bar();
 }
 
 fn render_scene() {
@@ -886,7 +888,7 @@ fn do_export(kind: &str) {
 
 /* ------------------------------------------------------------------ 弹层开关 */
 fn close_menus() {
-    for id in ["exportMenu", "mobileMoreMenu", "searchResults", "areaMenu"] {
+    for id in ["exportMenu", "mobileMoreMenu", "searchResults", "areaMenu", "rowMenu"] {
         set_hidden(id, true);
     }
 }
@@ -1045,6 +1047,606 @@ fn remove_item(id: &str) {
     toast("已移回待收纳托盘");
 }
 
+/* ================= 三级节点增删改 / 批量 / 重绘 / 布局 ================= */
+thread_local! {
+    static CONFIRM_CB: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    static ROW_MENU_CTX: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    static SPLIT: RefCell<Option<(&'static str, f64, f64)>> = const { RefCell::new(None) };
+}
+
+fn inner_h() -> f64 {
+    win().inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(900.0)
+}
+fn cls_force(id: &str, cls: &str, on: bool) {
+    let _ = el(id).class_list().toggle_with_force(cls, on);
+}
+
+/* ---------- 确认弹窗 ---------- */
+fn ask_confirm(text: String, f: impl FnOnce() + 'static) {
+    set_text("confirmText", &text);
+    CONFIRM_CB.with(|c| *c.borrow_mut() = Some(Box::new(f)));
+    close_menus();
+    cls_add("confirmModal", "show");
+    cls_add("confirmScrim", "show");
+}
+fn close_confirm() {
+    cls_remove("confirmModal", "show");
+    cls_remove("confirmScrim", "show");
+    CONFIRM_CB.with(|c| *c.borrow_mut() = None);
+}
+
+/* ---------- 删除（物品退回托盘） ---------- */
+fn delete_room_in(s: &mut State, id: &str) {
+    for it in s.doc.items.iter_mut() {
+        if it.space.as_deref() == Some(id) {
+            it.space = None;
+            it.area = None;
+            it.zone = None;
+        }
+    }
+    s.doc.rooms.retain(|r| r.id != id);
+}
+fn delete_area_any(s: &mut State, id: &str) {
+    for it in s.doc.items.iter_mut() {
+        if it.area.as_deref() == Some(id) {
+            it.space = None;
+            it.area = None;
+            it.zone = None;
+        }
+    }
+    for r in s.doc.rooms.iter_mut() {
+        r.areas.retain(|a| a.id != id);
+    }
+}
+fn delete_zone_any(s: &mut State, id: &str) {
+    for it in s.doc.items.iter_mut() {
+        if it.zone.as_deref() == Some(id) {
+            it.space = None;
+            it.area = None;
+            it.zone = None;
+        }
+    }
+    for r in s.doc.rooms.iter_mut() {
+        for a in r.areas.iter_mut() {
+            a.zones.retain(|z| z.id != id);
+        }
+    }
+}
+/// 删除后修正当前视图引用，避免指向已删除节点
+fn fix_after_deletes(s: &mut State) {
+    s.redraw = None;
+    s.rename = None;
+    if s.doc.rooms.iter().all(|r| r.id != s.active_space) || s.doc.rooms.is_empty() {
+        s.active_space = s.doc.rooms.first().map(|r| r.id.clone()).unwrap_or_default();
+        s.active_area = String::new();
+        s.selected_zone = None;
+        s.view_mode = ViewMode::Room;
+        return;
+    }
+    let area_ok = s.room().map(|r| r.areas.iter().any(|a| a.id == s.active_area)).unwrap_or(false);
+    if !area_ok {
+        s.active_area = s.room().and_then(|r| r.areas.first()).map(|a| a.id.clone()).unwrap_or_default();
+        s.selected_zone = None;
+        s.view_mode = ViewMode::Room;
+    } else if let Some(zid) = s.selected_zone.clone() {
+        let z_ok = s.room().map(|r| r.areas.iter().any(|a| a.zones.iter().any(|z| z.id == zid))).unwrap_or(false);
+        if !z_ok {
+            s.selected_zone = None;
+        }
+    }
+}
+
+/* ---------- 节点元信息 ---------- */
+fn node_label(kind: &str) -> &'static str {
+    match kind {
+        "room" => "房间",
+        "area" => "区域",
+        _ => "收纳格",
+    }
+}
+fn node_name(s: &State, kind: &str, id: &str) -> Option<String> {
+    match kind {
+        "room" => s.doc.room(id).map(|r| r.name.clone()),
+        "area" => s.doc.rooms.iter().flat_map(|r| r.areas.iter()).find(|a| a.id == id).map(|a| a.name.clone()),
+        _ => s.doc.rooms.iter().flat_map(|r| r.areas.iter()).flat_map(|a| a.zones.iter()).find(|z| z.id == id).map(|z| z.name.clone()),
+    }
+}
+fn children_summary(s: &State, kind: &str, id: &str) -> String {
+    match kind {
+        "room" => {
+            let r = s.doc.room(id);
+            format!("含 {} 个区域、{} 个收纳格", r.map(|r| r.areas.len()).unwrap_or(0), r.map(|r| r.areas.iter().map(|a| a.zones.len()).sum::<usize>()).unwrap_or(0))
+        }
+        "area" => {
+            let a = s.doc.rooms.iter().flat_map(|r| r.areas.iter()).find(|a| a.id == id);
+            format!("含 {} 个收纳格、{} 件物品", a.map(|a| a.zones.len()).unwrap_or(0), a.map(|a| s.doc.items.iter().filter(|i| i.area.as_deref() == Some(a.id.as_str())).count()).unwrap_or(0))
+        }
+        _ => {
+            let n = s.doc.rooms.iter().flat_map(|r| r.areas.iter()).flat_map(|a| a.zones.iter()).find(|z| z.id == id).map(|z| s.doc.items_in(&z.id).len()).unwrap_or(0);
+            format!("格内现有 {} 件物品", n)
+        }
+    }
+}
+fn zone_parents(s: &State, zid: &str) -> Option<(String, String)> {
+    for r in &s.doc.rooms {
+        for a in &r.areas {
+            if a.zones.iter().any(|z| z.id == zid) {
+                return Some((r.id.clone(), a.id.clone()));
+            }
+        }
+    }
+    None
+}
+
+/* ---------- 树行菜单 / 重命名 ---------- */
+fn open_row_menu(kind: &str, id: &str, x: f64, y: f64) {
+    let name = with(|s| node_name(s, kind, id)).unwrap_or_default();
+    ROW_MENU_CTX.with(|c| *c.borrow_mut() = Some((kind.to_string(), id.to_string())));
+    close_menus();
+    set_html(
+        "rowMenu",
+        &format!(
+            r#"<div class="rm-title">{n}</div><button data-rm="rename">{ri}重命名</button><button data-rm="redraw">{ri}重绘轮廓 / 形状</button><button data-rm="delete" class="danger">{di}删除该{k}</button>"#,
+            n = esc(&name), ri = render::icon("edit", 15), di = render::icon("trash", 15), k = node_label(kind)
+        ),
+    );
+    let m = el("rowMenu");
+    let left = x.clamp(8.0, (inner_w() - 190.0).max(8.0));
+    let top = (y + 6.0).min((inner_h() - 200.0).max(8.0));
+    estyle(&m).set_property("left", &format!("{}px", left)).ok();
+    estyle(&m).set_property("top", &format!("{}px", top)).ok();
+    set_hidden("rowMenu", false);
+}
+fn focus_rename() {
+    if let Some(i) = doc().query_selector("input[data-rename]").ok().flatten().and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
+        i.focus().ok();
+        i.select();
+    }
+}
+fn commit_rename(v: String) {
+    let ctx = with_m(|s| s.rename.take());
+    if let Some((k, id)) = ctx {
+        let v = v.trim().to_string();
+        if v.is_empty() {
+            render_tree();
+            toast("名称不能为空，已取消重命名");
+            return;
+        }
+        commit(move |s| {
+            match k.as_str() {
+                "room" => {
+                    if let Some(r) = s.doc.room_mut(&id) {
+                        r.name = v.clone();
+                    }
+                }
+                "area" => {
+                    for r in s.doc.rooms.iter_mut() {
+                        for a in r.areas.iter_mut() {
+                            if a.id == id {
+                                a.name = v.clone();
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    for r in s.doc.rooms.iter_mut() {
+                        for a in r.areas.iter_mut() {
+                            for z in a.zones.iter_mut() {
+                                if z.id == id {
+                                    z.name = v.clone();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        toast("名称已更新");
+    }
+}
+
+/* ---------- 批量管理（树） ---------- */
+fn toggle_batch_sel(kind: &str, id: &str) {
+    with_m(|s| {
+        if let Some(p) = s.batch_sel.iter().position(|(a, b)| a == kind && b == id) {
+            s.batch_sel.remove(p);
+        } else {
+            s.batch_sel.push((kind.to_string(), id.to_string()));
+        }
+    });
+    render_tree();
+}
+fn update_batch_bar() {
+    let (on, sel) = with(|s| (s.batch, s.batch_sel.clone()));
+    set_hidden("batchBar", !on);
+    cls_force("batchBtn", "is-on", on);
+    set_text("batchCount", &sel.len().to_string());
+    let parts: Vec<String> = [("room", "房间"), ("area", "区域"), ("zone", "格子")]
+        .iter()
+        .filter(|(k, _)| sel.iter().any(|(a, _)| a == k))
+        .map(|(k, n)| format!("{} {}", n, sel.iter().filter(|(a, _)| a == k).count()))
+        .collect();
+    set_text("batchDetail", &if parts.is_empty() { "点击树上任意节点勾选".into() } else { parts.join(" · ") });
+}
+fn exit_batch() {
+    with_m(|s| {
+        s.batch = false;
+        s.batch_sel.clear();
+        s.rename = None;
+    });
+    render_tree();
+}
+fn batch_delete_clicked() {
+    let sel = with(|s| s.batch_sel.clone());
+    if sel.is_empty() {
+        toast("先勾选要删除的房间 / 区域 / 收纳格");
+        return;
+    }
+    let parts: Vec<String> = [("room", "房间"), ("area", "区域"), ("zone", "收纳格")]
+        .iter()
+        .filter(|(k, _)| sel.iter().any(|(a, _)| a == k))
+        .map(|(k, n)| format!("{} {}", n, sel.iter().filter(|(a, _)| a == k).count()))
+        .collect();
+    ask_confirm(format!("将删除 {} 个节点（{}）。其中的物品不会丢失，会退回待收纳托盘。", sel.len(), parts.join("、")), move || {
+        let rooms: Vec<String> = sel.iter().filter(|(k, _)| k == "room").map(|(_, i)| i.clone()).collect();
+        let areas: Vec<String> = sel.iter().filter(|(k, _)| k == "area").map(|(_, i)| i.clone()).collect();
+        let zones: Vec<String> = sel.iter().filter(|(k, _)| k == "zone").map(|(_, i)| i.clone()).collect();
+        commit(move |s| {
+            for id in &rooms {
+                delete_room_in(s, id);
+            }
+            for id in &areas {
+                delete_area_any(s, id);
+            }
+            for id in &zones {
+                delete_zone_any(s, id);
+            }
+            fix_after_deletes(s);
+            s.batch_sel.clear();
+            s.batch = false;
+        });
+        render_all();
+        fit_view();
+        toast("已删除所选节点 · 物品已退回托盘，可撤销");
+    });
+}
+fn delete_node_confirmed(kind: &str, id: &str) {
+    let (name, summary) = with(|s| (node_name(s, kind, id).unwrap_or_default(), children_summary(s, kind, id)));
+    let (k, i) = (kind.to_string(), id.to_string());
+    ask_confirm(format!("删除「{}」？{}。其中的物品会退回待收纳托盘。", name, summary), move || {
+        commit(move |s| {
+            match k.as_str() {
+                "room" => delete_room_in(s, &i),
+                "area" => delete_area_any(s, &i),
+                _ => delete_zone_any(s, &i),
+            }
+            fix_after_deletes(s);
+        });
+        render_all();
+        fit_view();
+        toast("已删除 · 可撤销");
+    });
+}
+
+/* ---------- 轮廓重绘 ---------- */
+fn start_redraw(kind: &str, id: &str) {
+    match kind {
+        "room" => switch_room(id, ViewMode::Room),
+        "area" => {
+            let rid = with(|s| s.doc.rooms.iter().find(|r| r.areas.iter().any(|a| a.id == id)).map(|r| r.id.clone()));
+            if let Some(rid) = rid {
+                switch_room(&rid, ViewMode::Room);
+            }
+        }
+        _ => {
+            let found = with(|s| zone_parents(s, id).map(|(rid, aid)| (rid, aid)));
+            if let Some((rid, aid)) = found {
+                with_m(|s| {
+                    s.active_space = rid;
+                    s.active_area = aid;
+                    s.view_mode = ViewMode::Area;
+                    s.selected_zone = Some(id.to_string());
+                    s.ensure_expanded();
+                });
+                render_all();
+            }
+        }
+    }
+    with_m(|s| {
+        s.redraw = Some((kind.to_string(), id.to_string()));
+        s.tool = "rect".into();
+    });
+    render_all();
+    toast("拖出新轮廓，或切到「异形」逐点绘制 · Esc 取消");
+}
+fn end_redraw(_msg: &str) {
+    with_m(|s| {
+        s.redraw = None;
+        s.tool = "select".into();
+    });
+    render_all();
+    fit_view();
+}
+fn apply_redraw_shape(kind: &str, id: &str, shape: Shape) -> bool {
+    let sh = shape.clone();
+    let (k, i) = (kind.to_string(), id.to_string());
+    commit(move |s| {
+        match k.as_str() {
+            "room" => {
+                if let Some(r) = s.doc.room_mut(&i) {
+                    r.outline = sh.clone();
+                }
+            }
+            "area" => {
+                for r in s.doc.rooms.iter_mut() {
+                    for a in r.areas.iter_mut() {
+                        if a.id == i {
+                            a.room_shape = sh.clone();
+                        }
+                    }
+                }
+            }
+            _ => {
+                for r in s.doc.rooms.iter_mut() {
+                    for a in r.areas.iter_mut() {
+                        for z in a.zones.iter_mut() {
+                            if z.id == i {
+                                z.shape = sh.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    toast(&format!("{}轮廓已更新", node_label(kind)));
+    true
+}
+
+/* ---------- 物品：新建 / 永久删除 / 托盘批量 ---------- */
+fn open_item_new() {
+    for id in ["newItemName", "newItemCat", "newItemNote"] {
+        if let Some(i) = el(id).dyn_ref::<HtmlInputElement>() {
+            i.set_value("");
+        }
+        if let Some(t) = el(id).dyn_ref::<HtmlTextAreaElement>() {
+            t.set_value("");
+        }
+    }
+    close_menus();
+    cls_add("itemNewModal", "show");
+    cls_add("itemNewScrim", "show");
+    if let Some(i) = el("newItemName").dyn_ref::<HtmlInputElement>() {
+        i.focus().ok();
+    }
+}
+fn close_item_new() {
+    cls_remove("itemNewModal", "show");
+    cls_remove("itemNewScrim", "show");
+}
+fn create_item() {
+    let name = value_of(&el("newItemName")).trim().to_string();
+    if name.is_empty() {
+        toast("请填写物品名称");
+        return;
+    }
+    let cat = value_of(&el("newItemCat")).trim().to_string();
+    let cat = if cat.is_empty() { seed::guess_cat(&name).to_string() } else { cat };
+    let note = value_of(&el("newItemNote"));
+    let id = uid("it");
+    let idc = id.clone();
+    commit(move |s| {
+        s.doc.items.push(Item { id: idc, name: name.clone(), cat: cat.clone(), space: None, area: None, zone: None, photo: false, photo_v: 0, note: note.clone() });
+    });
+    close_item_new();
+    toast("物品已创建 · 可拖入任意收纳格");
+}
+fn delete_item_permanent(id: &str) {
+    delete_photo(id.to_string());
+    let id = id.to_string();
+    commit(move |s| {
+        s.doc.items.retain(|i| i.id != id);
+    });
+    close_item();
+    toast("物品已删除");
+}
+fn update_tray_batch_bar() {
+    let (on, n) = with(|s| (s.item_batch, s.item_sel.len()));
+    set_hidden("trayBatchBar", !on);
+    cls_force("trayBatchBtn", "is-on", on);
+    set_text("trayBatchCount", &n.to_string());
+}
+fn tray_toggle(id: &str) {
+    with_m(|s| {
+        if let Some(p) = s.item_sel.iter().position(|x| x == id) {
+            s.item_sel.remove(p);
+        } else {
+            s.item_sel.push(id.to_string());
+        }
+    });
+    render_tray();
+}
+fn tray_batch_place() {
+    let (sel, zid) = with(|s| (s.item_sel.clone(), s.selected_zone.clone()));
+    if sel.is_empty() {
+        toast("先在托盘勾选物品");
+        return;
+    }
+    let zid = match zid {
+        Some(z) if with(|s| s.view_mode == ViewMode::Area && s.zone(&z).is_some()) => z,
+        _ => {
+            toast("请先在画布中选中一个收纳格，再批量放入");
+            return;
+        }
+    };
+    let mut placed = 0;
+    let mut full = 0;
+    push_history();
+    with_m(|s| {
+        for id in &sel {
+            let (zcap, used, parents) = match s.zone(&zid) {
+                Some(z) => (z.cap as usize, s.doc.items_in(&z.id).len(), zone_parents(s, &zid)),
+                None => continue,
+            };
+            let Some((rid, aid)) = parents else { continue };
+            if used >= zcap {
+                full += 1;
+                continue;
+            }
+            if let Some(it) = s.doc.item_mut(id) {
+                it.space = Some(rid);
+                it.area = Some(aid);
+                it.zone = Some(zid.clone());
+                placed += 1;
+            }
+        }
+        s.item_sel.clear();
+        s.item_batch = false;
+    });
+    render_all();
+    schedule_save();
+    let extra = if full > 0 { format!("（{} 件因容量已满跳过）", full) } else { String::new() };
+    toast(&format!("已放入 {} 件物品{}", placed, extra));
+}
+fn tray_batch_delete() {
+    let sel = with(|s| s.item_sel.clone());
+    if sel.is_empty() {
+        toast("先在托盘勾选物品");
+        return;
+    }
+    let ids = sel.clone();
+    ask_confirm(format!("永久删除 {} 件物品？物品记录可用撤销找回，但照片文件会从 NAS 删除。", sel.len()), move || {
+        for id in &ids {
+            delete_photo(id.clone());
+        }
+        let ids2 = ids.clone();
+        commit(move |s| {
+            s.doc.items.retain(|i| !ids2.contains(&i.id));
+            s.item_sel.clear();
+            s.item_batch = false;
+        });
+        toast("物品已删除");
+    });
+}
+
+/* ---------- 布局：分栏拖拽 / 托盘停靠与折叠（localStorage 记忆） ---------- */
+fn ls_get(k: &str) -> Option<String> {
+    win().local_storage().ok().flatten().and_then(|s| s.get_item(k).ok().flatten())
+}
+fn ls_set(k: &str, v: &str) {
+    if let Ok(Some(s)) = win().local_storage() {
+        let _ = s.set_item(k, v);
+    }
+}
+fn apply_layout() {
+    let wide = inner_w() >= 1200.0;
+    let want_right = ls_get("gejian.trayDock").as_deref() == Some("right") && wide;
+    let body = match doc().body() {
+        Some(b) => b,
+        None => return,
+    };
+    let cls = body.class_list();
+    let tray = doc().query_selector(".tray").ok().flatten();
+    if want_right {
+        let _ = cls.add_1("tray-right");
+        let _ = cls.remove_1("tray-collapsed");
+        if let Some(scroll) = doc().query_selector("#rightPanel .side-scroll").ok().flatten() {
+            if let Some(t) = &tray {
+                if t.parent_element().map(|p| p != scroll).unwrap_or(true) {
+                    let _ = scroll.append_child(t);
+                }
+            }
+        }
+        set_text("trayDockBtn", "底部");
+        set_text("trayFoldBtn", "收起");
+    } else {
+        let _ = cls.remove_1("tray-right");
+        if let Some(main) = doc().query_selector("main.center-col").ok().flatten() {
+            if let Some(t) = &tray {
+                if t.parent_element().map(|p| p != main).unwrap_or(true) {
+                    let _ = main.append_child(t);
+                }
+            }
+        }
+        set_text("trayDockBtn", "右侧");
+        let folded = ls_get("gejian.trayFold").as_deref() == Some("1");
+        if folded {
+            let _ = cls.add_1("tray-collapsed");
+        } else {
+            let _ = cls.remove_1("tray-collapsed");
+        }
+        set_text("trayFoldBtn", if folded { "展开" } else { "收起" });
+    }
+    if let Some(root) = doc().document_element() {
+        for (k, var) in [("gejian.leftW", "--left-w"), ("gejian.rightW", "--right-w"), ("gejian.trayH", "--tray-h")] {
+            if let Some(v) = ls_get(k) {
+                let _ = estyle(&root).set_property(var, &v);
+            }
+        }
+    }
+}
+fn bind_splits() {
+    for (id, which) in [("vSplitL", "left"), ("vSplitR", "right"), ("hSplit", "tray")] {
+        let handle = el(id);
+        let h2 = handle.clone();
+        on_ev(&handle, "pointerdown", move |e| {
+            let pe = e.unchecked_ref::<PointerEvent>();
+            let docked = doc().body().map(|b| b.class_list().contains("tray-right")).unwrap_or(false);
+            if which == "tray" && docked {
+                return;
+            }
+            e.prevent_default();
+            let _ = h2.set_pointer_capture(pe.pointer_id());
+            cls_add(id, "drag");
+            let base = match which {
+                "left" => doc().query_selector("#leftPanel").ok().flatten().map(|p| p.get_bounding_client_rect().width()).unwrap_or(238.0),
+                "right" => doc().query_selector("#rightPanel").ok().flatten().map(|p| p.get_bounding_client_rect().width()).unwrap_or(296.0),
+                _ => doc().query_selector(".tray").ok().flatten().map(|t| t.get_bounding_client_rect().height()).unwrap_or(132.0),
+            };
+            SPLIT.with(|s| *s.borrow_mut() = Some((which, pe.client_x() as f64, base)));
+        });
+    }
+    on_ev(doc().as_ref(), "pointermove", |e| {
+        let cur = SPLIT.with(|s| *s.borrow());
+        if let Some((which, x0, base)) = cur {
+            let pe = e.unchecked_ref::<PointerEvent>();
+            let root = match doc().document_element() {
+                Some(r) => r,
+                None => return,
+            };
+            match which {
+                "left" => {
+                    let w = (base + pe.client_x() as f64 - x0).clamp(200.0, 460.0);
+                    let _ = estyle(&root).set_property("--left-w", &format!("{:.0}px", w));
+                }
+                "right" => {
+                    let w = (base - (pe.client_x() as f64 - x0)).clamp(240.0, 460.0);
+                    let _ = estyle(&root).set_property("--right-w", &format!("{:.0}px", w));
+                }
+                _ => {
+                    let h = (base - (pe.client_y() as f64 - x0)).clamp(52.0, 380.0);
+                    let _ = estyle(&root).set_property("--tray-h", &format!("{:.0}px", h));
+                }
+            }
+        }
+    });
+    on_ev(doc().as_ref(), "pointerup", |_| {
+        let cur = SPLIT.with(|s| s.borrow_mut().take());
+        if let Some((which, _, _)) = cur {
+            for id in ["vSplitL", "vSplitR", "hSplit"] {
+                cls_remove(id, "drag");
+            }
+            let cs = doc().document_element().and_then(|r| win().get_computed_style(&r).ok()).flatten();
+            let v = |var: &str| cs.as_ref().and_then(|c| c.get_property_value(var).ok()).unwrap_or_default();
+            match which {
+                "left" => ls_set("gejian.leftW", &v("--left-w")),
+                "right" => ls_set("gejian.rightW", &v("--right-w")),
+                _ => ls_set("gejian.trayH", &v("--tray-h")),
+            }
+        }
+    });
+}
+
 fn next_room_shape(count: usize) -> Shape {
     let (gap, x0, y0, tw, th) = (16.0, 80.0, 80.0, 880.0, 520.0);
     let cw = (tw - gap * 2.0) / 3.0;
@@ -1062,6 +1664,32 @@ fn shift_shape(shape: &Shape, dx: f64, dy: f64) -> Shape {
 
 /// 新建第二级区域：先找不重叠的位置；房间已排满时自动把房间轮廓向下扩展
 fn add_area_from_shape(shape: Shape) {
+    // 轮廓重绘：直接替换房间轮廓或区域边界
+    let rd = with(|s| s.redraw.clone());
+    if let Some((kind, id)) = rd {
+        let r = shape.bbox();
+        if r.w < 120.0 || r.h < 100.0 {
+            toast("轮廓太小，请拖大一些（Esc 取消）");
+            return;
+        }
+        let ok = if kind == "room" {
+            true
+        } else {
+            with(|s| {
+                let room = s.doc.rooms.iter().find(|rr| rr.areas.iter().any(|a| a.id == id))?;
+                let obs: Vec<R> = room.areas.iter().filter(|a| a.id != id).map(|a| a.room_shape.bbox()).collect();
+                Some(geom::inside_box(r, geom::outline_box(&room.outline)) && !obs.iter().any(|o| geom::overlaps(r, *o)))
+            })
+            .unwrap_or(false)
+        };
+        if !ok {
+            toast("新边界与其它区域重叠或越界，请重画（Esc 取消）");
+            return;
+        }
+        apply_redraw_shape(&kind, &id, shape);
+        end_redraw("");
+        return;
+    }
     let src = shape.bbox();
     if src.w < 40.0 || src.h < 40.0 {
         toast("区域边界太小，请拖出更大的范围");
@@ -1132,6 +1760,20 @@ fn add_rect_zone(x: f64, y: f64, w: f64, h: f64) {
         return;
     }
     let desired = R::new(x, y, w, h);
+    // 形状重绘：替换选中收纳格，仍受零重叠约束
+    let rd = with(|s| s.redraw.clone());
+    if let Some((kind, zid)) = rd {
+        if kind == "zone" {
+            let ok = zone_obstacles(Some(&zid)).map(|(obs, bx)| geom::inside_box(desired, bx) && !obs.iter().any(|o| geom::overlaps(desired, *o))).unwrap_or(false);
+            if !ok {
+                toast("新形状与其它收纳格重叠或超出区域，请重画（Esc 取消）");
+                return;
+            }
+            apply_redraw_shape(&kind, &zid, Shape::rect(x, y, w, h));
+            end_redraw("");
+            return;
+        }
+    }
     // 压到恰好一个矩形格子时，改为把它切开——这才是自由切分的自然交互
     if with(|s| s.area().map(|a| geom::can_carve(desired, &a.zones).is_some()).unwrap_or(false)) {
         let (zid, zname) = (uid("z"), with(|s| format!("新收纳格 {}", s.area().map(|a| a.zones.len()).unwrap_or(0) + 1)));
@@ -1192,6 +1834,32 @@ fn finish_poly() {
     let mut pts = POLY.with(|p| p.borrow().clone());
     if pts.len() < 3 {
         toast("异形绘制至少需要 3 个顶点");
+        return;
+    }
+    // 轮廓重绘：使用原始顶点替换，不平移、不避让，但校验零重叠
+    let rd = with(|s| s.redraw.clone());
+    if let Some((kind, id)) = rd {
+        let bb2 = Shape::poly(pts.clone()).bbox();
+        let ok = if kind == "room" {
+            true
+        } else if kind == "area" {
+            with(|s| {
+                let room = s.doc.rooms.iter().find(|rr| rr.areas.iter().any(|a| a.id == id))?;
+                let obs: Vec<R> = room.areas.iter().filter(|a| a.id != id).map(|a| a.room_shape.bbox()).collect();
+                Some(geom::inside_box(bb2, geom::outline_box(&room.outline)) && !obs.iter().any(|o| geom::overlaps(bb2, *o)))
+            })
+            .unwrap_or(false)
+        } else {
+            zone_obstacles(Some(&id)).map(|(obs, bx)| geom::inside_box(bb2, bx) && !obs.iter().any(|o| geom::overlaps(bb2, *o))).unwrap_or(false)
+        };
+        if !ok {
+            toast("新轮廓与现有图形重叠或越界，请重画（Esc 取消）");
+            reset_poly();
+            return;
+        }
+        apply_redraw_shape(&kind, &id, Shape::poly(pts));
+        reset_poly();
+        end_redraw("");
         return;
     }
     let is_room = with(|s| s.view_mode == ViewMode::Room);
@@ -2056,6 +2724,9 @@ fn bind() {
         if !inside("#areaMenu") && !inside("[data-crumb-area]") {
             set_hidden("areaMenu", true);
         }
+        if !inside("#rowMenu") && !inside(".tree-more") {
+            set_hidden("rowMenu", true);
+        }
     });
     on_ev(&el("toolbar"), "click", |e| {
         if let Some(b) = closest(&target(&e), "[data-tool]").and_then(|x| attr(&x, "data-tool")) {
@@ -2105,6 +2776,7 @@ fn bind() {
         if let (Some((f, v)), Some(id)) = (f, id) {
             let changed = with(|s| match (f.as_str(), s.doc.item(&id)) {
                 ("name", Some(it)) => !v.trim().is_empty() && v.trim() != it.name,
+                ("cat", Some(it)) => !v.trim().is_empty() && v.trim() != it.cat,
                 ("note", Some(it)) => v != it.note,
                 _ => false,
             });
@@ -2113,6 +2785,8 @@ fn bind() {
                     if let Some(it) = s.doc.item_mut(&id) {
                         if f == "name" {
                             it.name = v.trim().to_string();
+                        } else if f == "cat" {
+                            it.cat = v.trim().to_string();
                         } else {
                             it.note = v;
                         }
@@ -2142,8 +2816,14 @@ fn bind() {
             render_item_modal();
             return;
         }
-        if closest(&t, "[data-item-act]").is_some() {
+        if let Some(act) = closest(&t, "[data-item-act]").and_then(|x| attr(&x, "data-item-act")) {
             if let Some(id) = id {
+                if act == "delete" {
+                    let name = with(|s| s.doc.item(&id).map(|i| i.name.clone())).unwrap_or_default();
+                    let iid = id.clone();
+                    ask_confirm(format!("永久删除「{}」？物品记录可用撤销找回，但照片文件会从 NAS 删除。", name), move || delete_item_permanent(&iid));
+                    return;
+                }
                 if with(|s| s.doc.item(&id).map(|i| i.zone.is_some()).unwrap_or(false)) {
                     remove_item(&id);
                     render_item_modal();
@@ -2182,8 +2862,56 @@ fn bind() {
             }));
         }
     });
+    on_ev(&el("spaceTree"), "keydown", |e| {
+        if let Some(i) = closest(&target(&e), "[data-rename]") {
+            let ke = e.unchecked_ref::<KeyboardEvent>();
+            if ke.key() == "Enter" {
+                e.prevent_default();
+                commit_rename(value_of(&i));
+            } else if ke.key() == "Escape" {
+                e.prevent_default();
+                with_m(|s| s.rename = None);
+                render_tree();
+            }
+        }
+    });
+    on_ev(&el("spaceTree"), "focusout", |e| {
+        if let Some(i) = closest(&target(&e), "[data-rename]") {
+            let v = value_of(&i);
+            later(0, move || commit_rename(v));
+        }
+    });
     on_ev(&el("spaceTree"), "click", |e| {
         let t = target(&e);
+        // 重命名输入框内部点击不触发导航
+        if closest(&t, ".tree-rename").is_some() {
+            return;
+        }
+        // 批量勾选框
+        if let Some(cb) = closest(&t, "[data-act=\"batch\"]") {
+            let k = attr(&cb, "data-kind").unwrap_or_default();
+            let id = attr(&cb, "data-id").unwrap_or_default();
+            toggle_batch_sel(&k, &id);
+            return;
+        }
+        // 行「⋯」菜单
+        if let Some(m) = closest(&t, "[data-act=\"row-menu\"]") {
+            let k = attr(&m, "data-kind").unwrap_or_default();
+            let id = attr(&m, "data-id").unwrap_or_default();
+            let r = m.get_bounding_client_rect();
+            open_row_menu(&k, &id, r.left(), r.bottom());
+            return;
+        }
+        // 批量模式：行点击 = 勾选
+        if with(|s| s.batch) {
+            let hit = closest(&t, "[data-zone]").map(|x| ("zone", attr(&x, "data-zone").unwrap_or_default()))
+                .or_else(|| closest(&t, "[data-area]").map(|x| ("area", attr(&x, "data-area").unwrap_or_default())))
+                .or_else(|| closest(&t, "[data-room]").map(|x| ("room", attr(&x, "data-room").unwrap_or_default())));
+            if let Some((k, id)) = hit {
+                toggle_batch_sel(&k, &id);
+            }
+            return;
+        }
         if let Some(c) = closest(&t, "[data-caret]").and_then(|x| attr(&x, "data-caret")) {
             let mut it = c.splitn(2, ':');
             let (kind, id) = (it.next().unwrap_or("").to_string(), it.next().unwrap_or("").to_string());
@@ -2356,6 +3084,30 @@ fn bind() {
             }
             "tag-add" => add_tag(),
             "delete-zone" => delete_selected(),
+            "clear-zone" => {
+                let zid = with(|s| s.selected_zone.clone());
+                if let Some(zid) = zid {
+                    let n = with(|s| s.zone(&zid).map(|z| s.doc.items_in(&z.id).len()).unwrap_or(0));
+                    if n == 0 {
+                        toast("该收纳格没有物品");
+                        return;
+                    }
+                    commit(move |s| {
+                        for it in s.doc.items.iter_mut() {
+                            if it.zone.as_deref() == Some(zid.as_str()) {
+                                it.zone = None;
+                                it.area = None;
+                                it.space = None;
+                            }
+                        }
+                    });
+                    toast(&format!("{} 件物品已移回托盘", n));
+                }
+            }
+            "redraw-room" => {
+                let rid = with(|s| s.active_space.clone());
+                start_redraw("room", &rid);
+            }
             _ => {}
         }
     });
@@ -2411,6 +3163,14 @@ fn bind() {
 
     /* 托盘：按住拖动 = 拖到收纳格；轻点 = 选中后再点击收纳格放置 */
     on_ev(&el("trayList"), "pointerdown", |e| {
+        // 托盘批量模式：点卡片 = 勾选
+        if with(|s| s.item_batch) {
+            if let Some(id) = closest(&target(&e), "[data-item]").and_then(|c| attr(&c, "data-item")) {
+                e.prevent_default();
+                tray_toggle(&id);
+            }
+            return;
+        }
         if closest(&target(&e), "[data-item-info]").is_some() {
             return;
         }
@@ -2469,9 +3229,16 @@ fn bind() {
             close_menus();
             close_tpl();
             close_item();
+            close_confirm();
+            close_item_new();
             close_drawers();
             set_hidden("inlineEditor", true);
             reset_poly();
+            if with(|s| s.redraw.is_some()) {
+                with_m(|s| s.redraw = None);
+                render_all();
+                toast("已取消重绘");
+            }
             return;
         }
         if typing_now() {
@@ -2532,7 +3299,101 @@ fn bind() {
             close_drawers();
         }
         render_head();
+        apply_layout();
     });
+
+    /* ===== 三级节点：批量 / 行菜单 / 确认弹窗 ===== */
+    on_id("batchBtn", "click", || {
+        with_m(|s| {
+            s.batch = !s.batch;
+            if !s.batch {
+                s.batch_sel.clear();
+            }
+            s.rename = None;
+        });
+        render_tree();
+        if with(|s| s.batch) {
+            toast("批量管理：点击节点勾选，可跨层级混合删除");
+        }
+    });
+    on_id("batchExit", "click", exit_batch);
+    on_id("batchDelete", "click", batch_delete_clicked);
+    on_id("confirmCancel", "click", close_confirm);
+    on_ev(&el("confirmScrim"), "click", |_| close_confirm());
+    on_id("confirmOk", "click", || {
+        let f = CONFIRM_CB.with(|c| c.borrow_mut().take());
+        close_confirm();
+        if let Some(f) = f {
+            f();
+        }
+    });
+    on_ev(&el("rowMenu"), "click", |e| {
+        let t = target(&e);
+        let act = closest(&t, "[data-rm]").and_then(|x| attr(&x, "data-rm"));
+        let ctx = ROW_MENU_CTX.with(|c| c.borrow().clone());
+        if let (Some(act), Some((kind, id))) = (act, ctx) {
+            set_hidden("rowMenu", true);
+            match act.as_str() {
+                "rename" => {
+                    with_m(|s| s.rename = Some((kind.clone(), id.clone())));
+                    render_tree();
+                    focus_rename();
+                }
+                "redraw" => start_redraw(&kind, &id),
+                _ => delete_node_confirmed(&kind, &id),
+            }
+        }
+    });
+
+    /* ===== 物品：新建 / 托盘批量 ===== */
+    on_id("trayAddBtn", "click", open_item_new);
+    on_id("itemNewCancel", "click", close_item_new);
+    on_id("itemNewClose", "click", close_item_new);
+    on_ev(&el("itemNewScrim"), "click", |_| close_item_new());
+    on_id("itemNewOk", "click", create_item);
+    on_ev(&el("newItemName"), "keydown", |e| {
+        if e.unchecked_ref::<KeyboardEvent>().key() == "Enter" {
+            e.prevent_default();
+            create_item();
+        }
+    });
+    on_id("trayBatchBtn", "click", || {
+        with_m(|s| {
+            s.item_batch = !s.item_batch;
+            if !s.item_batch {
+                s.item_sel.clear();
+            }
+            s.armed = None;
+        });
+        render_tray();
+    });
+    on_id("trayBatchExit", "click", || {
+        with_m(|s| {
+            s.item_batch = false;
+            s.item_sel.clear();
+        });
+        render_tray();
+    });
+    on_id("trayBatchDel", "click", tray_batch_delete);
+    on_id("trayBatchPlace", "click", tray_batch_place);
+
+    /* ===== 布局：托盘停靠 / 折叠 / 分栏拖拽 ===== */
+    on_id("trayDockBtn", "click", || {
+        let cur = ls_get("gejian.trayDock");
+        if cur.as_deref() == Some("right") {
+            ls_set("gejian.trayDock", "bottom");
+        } else {
+            ls_set("gejian.trayDock", "right");
+        }
+        apply_layout();
+    });
+    on_id("trayFoldBtn", "click", || {
+        let folded = ls_get("gejian.trayFold").as_deref() == Some("1");
+        ls_set("gejian.trayFold", if folded { "0" } else { "1" });
+        apply_layout();
+    });
+    bind_splits();
+    apply_layout();
 }
 
 fn hydrate_icons() {

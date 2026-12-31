@@ -53,4 +53,5 @@ features = [
   "console",
   "DomTokenList",
   "CssStyleDeclaration",
+  "Storage",
 ]

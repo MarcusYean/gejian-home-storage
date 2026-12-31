@@ -366,7 +366,7 @@ fn switch_room(id: &str, mode: ViewMode) {
 }
 
 fn enter_area(id: &str) {
-    let (rid, first) = match locate_area(id) {
+    let (rid, _) = match locate_area(id) {
         Some(v) => v,
         None => return,
     };
@@ -374,7 +374,7 @@ fn enter_area(id: &str) {
         s.active_space = rid;
         s.active_area = id.to_string();
         s.view_mode = ViewMode::Area;
-        s.selected_zone = first;
+        s.selected_zone = None;
         s.ensure_expanded();
     });
     render_all();
@@ -2068,22 +2068,39 @@ fn apply_template(tpl: &str) {
 }
 
 fn toggle_theme() {
-    with_m(|s| s.dark = !s.dark);
-    let dark = with(|s| s.dark);
+    let dark = !with(|s| s.dark);
+    set_theme(dark);
+}
+pub(crate) fn set_theme(dark: bool) {
+    with_m(|s| s.dark = dark);
+    ls_set("gejian.theme", if dark { "dark" } else { "light" });
     if let Some(d) = doc().document_element() {
         d.set_attribute("data-theme", if dark { "dark" } else { "light" }).ok();
     }
     if let Some(m) = q("meta[name=\"theme-color\"]") {
         m.set_attribute("content", if dark { "#14181e" } else { "#f3f6fa" }).ok();
     }
-    let ic = render::icon(if dark { "sun" } else { "moon" }, 18);
-    el("themeToggle").set_inner_html(&ic);
+    el("themeToggle").set_inner_html(&render::icon(if dark { "sun" } else { "moon" }, 18));
     el("mTheme").set_inner_html(&render::icon(if dark { "sun" } else { "moon" }, 19));
     render_all();
     if cls_contains("tplModal", "show") {
         set_html("tplGrid", &with(|s| render::templates(s)));
     }
     toast(if dark { "已切换为深色 · 深炭黑 / 灰蓝" } else { "已切换为浅色 · 冷白 / 浅灰 / 低饱和靛蓝" });
+}
+pub(crate) fn reset_layout() {
+    if let Ok(Some(ls)) = win().local_storage() {
+        for k in ["gejian.leftW", "gejian.rightW", "gejian.trayH", "gejian.trayDock"] {
+            let _ = ls.remove_item(k);
+        }
+    }
+    if let Some(r) = doc().document_element() {
+        for v in ["--left-w", "--right-w", "--tray-h"] {
+            let _ = estyle(&r).remove_property(v);
+        }
+    }
+    apply_layout();
+    toast("已恢复默认布局");
 }
 
 fn set_tool(id: &str) {
@@ -2669,7 +2686,7 @@ fn bind() {
     }
     set_html("exportMenu", &menu);
     let mut mm = String::new();
-    for (k, ico, label) in [("undo", "undo", "撤销"), ("redo", "redo", "重做"), ("tpl", "grid", "模板库")] {
+    for (k, ico, label) in [("undo", "undo", "撤销"), ("redo", "redo", "重做"), ("tpl", "grid", "模板库"), ("settings", "edit", "设置中心")] {
         mm.push_str(&format!(r#"<button class="dd-item" data-m="{}">{}<span>{}</span></button>"#, k, render::icon(ico, 16), label));
     }
     mm.push_str("<div style=\"height:1px;background:var(--line);margin:5px 2px\"></div>");
@@ -2751,6 +2768,7 @@ fn bind() {
                 "undo" => undo(),
                 "redo" => redo(),
                 "tpl" => open_tpl(),
+                "settings" => v2::open_settings(),
                 _ => do_export(&k),
             }
             return;
@@ -3445,6 +3463,13 @@ fn hydrate_icons() {
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
     bind();
+    if ls_get("gejian.theme").as_deref() == Some("dark") {
+        with_m(|s| s.dark = true);
+        if let Some(d) = doc().document_element() { d.set_attribute("data-theme", "dark").ok(); }
+        if let Some(m) = q("meta[name=\"theme-color\"]") { m.set_attribute("content", "#14181e").ok(); }
+        el("themeToggle").set_inner_html(&render::icon("sun", 18));
+        el("mTheme").set_inner_html(&render::icon("sun", 19));
+    }
     with_m(|s| s.ensure_expanded());
     v2::start_auth();
     Ok(())

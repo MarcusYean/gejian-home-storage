@@ -141,19 +141,18 @@ const itemInsp = await page.eval(() => ({
 check('物品页选中行在右侧检查器显示物品属性与标签', itemInsp.tags > 0 && !!itemInsp.name, JSON.stringify(itemInsp));
 
 /* 5. 多用户隔离与用户管理 */
-await mouse('#userBtn');
-await mouse('#userMenu [data-uact="users"]');
-await wait(400);
-await setVal('#uNewName', 'Alice', 'input');
-await setVal('#uNewPass', 'alice123', 'input');
-await mouse('#userMenu [data-uact="u-add"]');
+await mouse('#settingsBtn');
+await wait(200);
+await mouse('.set-tabs [data-tab="1"]');
+await wait(300);
+await setVal('#setNewUser', 'Alice', 'input');
+await setVal('#setNewPass', 'alice123', 'input');
+await mouse('[data-sact="u-add"]');
 await wait(500);
-const users = await page.eval(() => document.querySelector('#userMenu').textContent);
+const users = await page.eval(() => document.querySelector('.set-user-table').textContent);
 check('管理员可添加用户', /Alice/.test(users), users.slice(0, 120));
 
-await mouse('#userBtn'); // 关闭菜单
-await mouse('#userBtn');
-await mouse('#userMenu [data-uact="logout"]');
+await mouse('[data-sact="logout"]');
 await wait(500);
 check('退出登录返回登录页', await page.eval(() => !document.querySelector('#authScreen').hidden && !document.querySelector('#authLogin').hidden));
 await setVal('#loginUser', 'Alice', 'input');
@@ -170,8 +169,9 @@ const aliceSeed = await page.eval(async () => { const j = await (await fetch('/a
 check('新用户首次进入获得自己的独立示例数据', aliceSeed === 6, 'rooms=' + aliceSeed);
 
 // 切回 Marcus 验证数据仍在
-await mouse('#userBtn');
-await mouse('#userMenu [data-uact="logout"]');
+await mouse('#settingsBtn');
+await wait(200);
+await mouse('[data-sact="logout"]');
 await wait(400);
 await setVal('#loginUser', 'Marcus', 'input');
 await setVal('#loginPass', 'pass1234', 'input');

@@ -11,6 +11,7 @@
 .workspace{display:flex;flex:1;min-height:0;position:relative}
 .main-grid{display:grid;grid-template-columns:var(--left-w,238px) 18px minmax(0,1fr);gap:0;
   padding:0 0 12px 12px;flex:1;min-width:0;min-height:0;background:var(--chrome)}
+#vSplitR{width:18px;flex:none}
 #rightPanel{width:var(--right-w,296px);flex:none;margin:0 12px 12px 0}
 
 /* 顶栏视图切换 */
@@ -31,6 +32,47 @@
 .user-menu .um-head{padding:9px 11px;border-bottom:1px solid var(--line);font-size:12px;color:var(--faint)}
 .user-menu button.danger{color:#b05747}
 [data-theme="dark"] .user-menu button.danger{color:#e5a396}
+
+/* 设置中心 */
+.modal.settings-modal{width:min(720px,calc(100vw - 32px));max-height:min(86vh,820px);z-index:215;overflow:hidden;display:flex;flex-direction:column}
+.set-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 12px;border-bottom:1px solid var(--line)}
+.set-head h2{margin:0;font-size:18px;font-weight:650;color:var(--ink)}
+.set-head p{margin:3px 0 0;font-size:12px;color:var(--faint)}
+.set-tabs{display:flex;gap:4px;padding:10px 22px 0;border-bottom:1px solid var(--line)}
+.set-tabs button{min-height:36px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;
+  color:var(--muted);font-size:13px;cursor:pointer;white-space:nowrap}
+.set-tabs button.on{color:var(--accent-2);border-bottom-color:var(--accent);font-weight:620}
+.set-body{padding:18px 22px 22px;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:16px}
+.set-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-top:1px solid var(--line);flex:none}
+.set-foot span{font-size:11.5px;color:var(--faint)}
+.set-foot .pill-btn{min-height:34px;font-size:12.5px;color:#b05747}
+.set-card{border:1px solid var(--line);border-radius:12px;background:var(--raised);padding:14px 16px}
+.set-card h3{margin:0 0 4px;font-size:14px;font-weight:640;color:var(--ink)}
+.set-card .set-sub{font-size:12px;color:var(--faint);line-height:1.6;margin:0 0 12px}
+.set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.set-kv{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.set-kv span{display:block;font-size:11.5px;color:var(--faint);margin-bottom:3px}
+.set-kv b{font-size:13px;color:var(--ink);font-weight:600;word-break:break-all}
+.set-form{display:flex;flex-direction:column;gap:9px}
+.set-form .field-input{min-height:38px}
+.set-row{display:flex;gap:8px;flex-wrap:wrap}
+.set-row .pill-btn{min-height:36px}
+.set-user-table{width:100%;border-collapse:collapse;font-size:13px}
+.set-user-table th{text-align:left;font-size:11.5px;color:var(--faint);font-weight:560;padding:8px 10px;border-bottom:1px solid var(--line)}
+.set-user-table td{padding:9px 10px;border-bottom:1px solid var(--line);color:var(--ink);vertical-align:middle}
+.set-user-table tr:last-child td{border-bottom:0}
+.set-role{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;font-size:11.5px;
+  background:var(--accent-soft);color:var(--accent);font-weight:600}
+.set-role.member{background:var(--raised);color:var(--muted);border:1px solid var(--line)}
+.set-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.set-opt b{display:block;font-size:13px;color:var(--ink)}
+.set-opt span{display:block;font-size:11.5px;color:var(--faint);margin-top:2px}
+@media (max-width:640px){
+  .set-grid{grid-template-columns:1fr}
+  .set-head,.set-tabs,.set-body{padding-left:14px;padding-right:14px}
+  .set-user-table th:nth-child(2),.set-user-table td:nth-child(2){display:none}
+}
 
 /* 登录 / 初始化 */
 .auth-screen{position:fixed;inset:0;z-index:400;display:grid;place-items:center;padding:20px;
@@ -283,8 +325,6 @@ svg{display:block}
 .dd-item span:last-child{color:var(--faint);font-size:12px;margin-left:auto}
 
 /* ---------- 三栏主体 ---------- */
-.main-grid{display:grid;grid-template-columns:var(--left-w,238px) 18px minmax(0,1fr) 18px var(--right-w,296px);gap:0;
-  padding:0 12px 12px;flex:1;min-height:0;background:var(--chrome)}
 .vsplit{position:relative;cursor:col-resize;touch-action:none}
 .vsplit::after{content:"";position:absolute;top:22%;bottom:22%;left:50%;width:4px;margin-left:-2px;
   border-radius:4px;background:var(--line-2);opacity:0;transition:opacity .18s}
@@ -320,12 +360,13 @@ body.tray-collapsed .hsplit{display:none}
 #spaceTree::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:9px}
 .lbl-short{display:none}
 .tree-group{margin-bottom:2px}
-.tree-row.lvl2{padding-left:22px;min-height:38px}
-.tree-row.lvl3{padding-left:38px;min-height:34px;color:var(--faint)}
+.tree-row.lvl2{padding-left:14px;min-height:38px;gap:6px}
+.tree-row.lvl3{padding-left:28px;min-height:34px;gap:6px;color:var(--faint)}
 .tree-row.lvl3 .tree-name{font-size:12.5px}
 .tree-row.lvl2.active{background:var(--accent-soft);color:var(--accent-2);font-weight:600}
 .tree-row.lvl3.active{background:var(--raised);color:var(--accent-2)}
-.tree-caret{margin-left:auto;width:28px;height:28px;border-radius:6px;display:grid;place-items:center;
+.tree-row.lvl2 .tree-badge,.tree-row.lvl3 .tree-badge{padding:1px 5px;font-size:11.5px}
+.tree-caret{margin-left:auto;width:20px;height:26px;border-radius:6px;display:grid;place-items:center;
   color:var(--faint);flex:none;transition:transform .2s}
 .tree-caret.closed{transform:rotate(-90deg)}
 .tree-caret:hover{background:var(--surface);color:var(--ink)}
@@ -498,7 +539,8 @@ body.tray-collapsed .hsplit{display:none}
 .row-menu button.danger:hover{background:#f8ece8}
 [data-theme="dark"] .row-menu button.danger{color:#e5a396}
 [data-theme="dark"] .row-menu button.danger:hover{background:#3a2a27}
-.modal.confirm-modal{width:min(430px,calc(100vw - 36px));max-height:none;z-index:210}
+#confirmScrim{z-index:290}
+.modal.confirm-modal{width:min(430px,calc(100vw - 36px));max-height:none;z-index:300}
 .confirm-ico{width:42px;height:42px;border-radius:13px;background:#f8ece8;color:#b05747;display:grid;
   place-items:center;font-weight:800;font-size:20px;margin:20px 24px 0}
 [data-theme="dark"] .confirm-ico{background:#3a2a27;color:#e5a396}
@@ -669,8 +711,9 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
 
 /* ---------- 响应式 ---------- */
 @media (max-width:1199px){
-  .main-grid{grid-template-columns:220px minmax(0,1fr);gap:10px;padding:0 10px 10px}
-  #rightPanel{position:fixed;right:0;top:0;bottom:0;width:min(340px,86vw);z-index:80;
+  .main-grid{grid-template-columns:220px 14px minmax(0,1fr);gap:0;padding:0 0 10px 10px}
+  #vSplitR{display:none}
+  #rightPanel{position:fixed;right:0;top:0;bottom:0;width:min(340px,86vw);z-index:80;margin:0;
     border-radius:16px 0 0 16px;transform:translateX(101%)}
   #rightPanel.open{transform:translateX(0)}
   #rightPanel .drawer-head{display:flex}
@@ -842,8 +885,9 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <button id="exportBtn" class="pill-btn"><span data-icon="download"></span>导出</button>
         <div id="exportMenu" class="dropdown" style="right:0;top:44px" hidden></div>
       </div>
+      <button id="settingsBtn" class="pill-btn" title="设置中心" aria-label="设置中心"><span data-icon="edit"></span>设置</button>
       <div style="position:relative">
-        <button id="userBtn" class="user-chip" title="账号与用户管理" aria-label="账号菜单"><span id="userAvatar" class="user-avatar">?</span><span id="userName" class="user-name"></span></button>
+        <button id="userBtn" class="user-chip" title="账号菜单" aria-label="账号菜单"><span id="userAvatar" class="user-avatar">?</span><span id="userName" class="user-name"></span></button>
         <div id="userMenu" class="dropdown user-menu" style="right:0;top:44px" hidden></div>
       </div>
     </div>
@@ -1124,6 +1168,12 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
   </div>
   <div id="itemBody" class="item-body"></div>
 </div>
+
+<div id="settingsScrim" class="scrim"></div>
+<div id="settingsModal" class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div id="settingsBody"></div>
+</div>
+<input id="importInput" type="file" accept=".json,application/json" hidden>
 
 <div id="toast" class="toast" role="status" aria-live="polite"><span class="toast-dot"></span><span id="toastText"></span></div>
 

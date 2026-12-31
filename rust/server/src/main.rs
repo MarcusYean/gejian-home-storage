@@ -313,7 +313,8 @@ async fn auth_register(State(app): State<App>, headers: HeaderMap, body: Bytes) 
     };
     let username = v.get("username").and_then(|x| x.as_str()).unwrap_or("");
     let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("");
-    match create_user(&app, username, password, false) {
+    let make_admin = v.get("admin").and_then(|x| x.as_bool()).unwrap_or(false);
+    match create_user(&app, username, password, make_admin) {
         Ok(u) => json_response(json!({"user": public_user(&u)})),
         Err(e) => err(StatusCode::BAD_REQUEST, &e),
     }
@@ -383,6 +384,69 @@ async fn delete_user(State(app): State<App>, headers: HeaderMap, Path(id): Path<
     s.sessions.retain(|_, v| v != &id);
     let _ = write_json_atomic(&sessions_path(&app), &s);
     let _ = std::fs::remove_dir_all(target);
+    json_response(json!({"ok": true}))
+}
+
+async fn set_user_role(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
+    let uid = match require_user(&app, &headers) {
+        Ok(uid) => uid,
+        Err(r) => return r,
+    };
+    let mut f: UsersFile = read_json(&users_path(&app));
+    match f.users.iter().find(|u| u.id == uid) {
+        Some(u) if u.admin => {}
+        _ => return err(StatusCode::FORBIDDEN, "仅管理员可设置角色"),
+    }
+    if id == uid {
+        return err(StatusCode::BAD_REQUEST, "不能修改当前登录账号的角色");
+    }
+    let v: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return err(StatusCode::BAD_REQUEST, "请求格式错误"),
+    };
+    let admin = match v.get("admin").and_then(|x| x.as_bool()) {
+        Some(a) => a,
+        None => return err(StatusCode::BAD_REQUEST, "缺少 admin 字段"),
+    };
+    let Some(u) = f.users.iter_mut().find(|u| u.id == id) else {
+        return err(StatusCode::NOT_FOUND, "用户不存在");
+    };
+    u.admin = admin;
+    match write_json_atomic(&users_path(&app), &f) {
+        Ok(()) => json_response(json!({"ok": true})),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &format!("保存失败：{e}")),
+    }
+}
+
+async fn reset_user_password(State(app): State<App>, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
+    let uid = match require_user(&app, &headers) {
+        Ok(uid) => uid,
+        Err(r) => return r,
+    };
+    let mut f: UsersFile = read_json(&users_path(&app));
+    match f.users.iter().find(|u| u.id == uid) {
+        Some(u) if u.admin => {}
+        _ => return err(StatusCode::FORBIDDEN, "仅管理员可重置用户密码"),
+    }
+    let v: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return err(StatusCode::BAD_REQUEST, "请求格式错误"),
+    };
+    let password = v.get("password").and_then(|x| x.as_str()).unwrap_or("");
+    if password.len() < 6 || password.len() > 128 {
+        return err(StatusCode::BAD_REQUEST, "新密码至少 6 位");
+    }
+    let Some(u) = f.users.iter_mut().find(|u| u.id == id) else {
+        return err(StatusCode::NOT_FOUND, "用户不存在");
+    };
+    u.salt = rand_hex(16);
+    u.hash = hash_pw(&u.salt, password);
+    if let Err(e) = write_json_atomic(&users_path(&app), &f) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, &format!("保存失败：{e}"));
+    }
+    let mut s: SessionsFile = read_json(&sessions_path(&app));
+    s.sessions.retain(|_, v| v != &id);
+    let _ = write_json_atomic(&sessions_path(&app), &s);
     json_response(json!({"ok": true}))
 }
 
@@ -531,6 +595,8 @@ fn main() {
         .route("/api/auth/password", post(auth_password))
         .route("/api/users", get(list_users))
         .route("/api/users/{id}", delete(delete_user))
+        .route("/api/users/{id}/role", post(set_user_role))
+        .route("/api/users/{id}/password", post(reset_user_password))
         .route("/api/state", get(get_state).put(put_state))
         .route("/api/items/{id}/photo", post(upload_photo).delete(delete_photo).get(get_photo))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD + 1024 * 1024))

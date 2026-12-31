@@ -81,6 +81,9 @@ pub struct State {
     pub create_open: bool,
     pub create_kind: String,
     pub user_panel: u8, // 0=菜单 1=改密 2=用户管理
+    pub settings_open: bool,
+    pub settings_tab: u8, // 0=账号 1=用户管理 2=偏好与数据
+    pub settings_sub: Option<String>, // 管理员重置某用户密码时对应的 uid
 }
 
 pub const BASE_W: f64 = 1040.0;
@@ -129,6 +132,9 @@ impl State {
             create_open: false,
             create_kind: String::new(),
             user_panel: 0,
+            settings_open: false,
+            settings_tab: 0,
+            settings_sub: None,
         }
     }
 

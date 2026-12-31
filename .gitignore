@@ -8,6 +8,8 @@
 .build/shots-v2/
 .build/shots-fix/
 .build/shot-fix.mjs
+.build/shots-v3/
+.build/shot-v3.mjs
 .build/testdata*/
 .build/dbg*.mjs
 .build/debug.mjs

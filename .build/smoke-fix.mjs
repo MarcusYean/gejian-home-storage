@@ -91,7 +91,7 @@ await mouse(`[data-iopen="${row}"]`);
 await wait(250);
 check('选中物品后右侧检查器显示上传按钮', await page.eval(() => !document.querySelector('#propBody').hidden && !!document.querySelector('#propBody [data-iact="photo-upload"]')));
 
-const png = resolve('.build/testdata-fix/test-photo.png');
+const png = resolve('.build/testdata-v3/test-photo.png');
 writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
 const doc0 = await page.send('DOM.getDocument', { depth: -1 });
 const q = await page.send('DOM.querySelector', { nodeId: doc0.root.nodeId, selector: '#photoInput' });
@@ -117,7 +117,7 @@ const photoState = await page.eval(async () => {
     toast: document.querySelector('#toast') ? document.querySelector('#toast').textContent : ''
   };
 });
-const photosDir = resolve('.build/testdata-fix');
+const photosDir = resolve('.build/testdata-v3');
 const uDirs = existsSync(photosDir) ? readdirSync(photosDir).filter(x => x.startsWith('u_')) : [];
 const photoFiles = uDirs.length ? readdirSync(resolve(photosDir, uDirs[0], 'photos')) : [];
 check('照片上传成功并显示于检查器且落盘', photoState.hasImg && photoState.naturalWidth > 0 && photoState.removeBtn && photoFiles.includes(row + '.jpg'), JSON.stringify({ ...photoState, photoFiles }));

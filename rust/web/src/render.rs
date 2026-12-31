@@ -1259,10 +1259,119 @@ pub fn user_menu(auth: Option<&(String, String, bool)>, panel: u8) -> String {
         }
         _ => format!(
             r#"<div class="um-head">当前账号：{n}</div>
+<button class="dd-item" data-uact="settings">{i0}设置中心</button>
 <button class="dd-item" data-uact="password">{i}修改密码</button>
 <button class="dd-item" data-uact="users">{i2}用户管理</button>
 <button class="dd-item danger" data-uact="logout">{i3}退出登录</button>"#,
-            n = esc(name), i = icon("edit", 16), i2 = icon("layers", 16), i3 = icon("arrow", 16)
+            n = esc(name), i0 = icon("grid", 16), i = icon("edit", 16), i2 = icon("layers", 16), i3 = icon("arrow", 16)
         ),
     }
+}
+
+/* ==================================================================== 设置中心 */
+pub fn settings_modal(s: &State) -> String {
+    let (uid, name, is_admin) = s.auth.as_ref().cloned().unwrap_or_default();
+    let mut tabs = String::new();
+    for (i, label) in ["账号安全", "用户管理", "偏好与数据"].iter().enumerate() {
+        if i == 1 && !is_admin { continue; }
+        let _ = write!(tabs, r#"<button data-sact="tab" data-tab="{i}" class="{on}">{label}</button>"#,
+            i = i, on = if s.settings_tab as usize == i { "on" } else { "" });
+    }
+    let body = match s.settings_tab {
+        1 if is_admin => settings_users(s, &uid),
+        2 => settings_prefs(s),
+        _ => settings_account(&uid, &name, is_admin),
+    };
+    format!(
+        r##"<div class="set-head"><div><h2 id="settingsTitle">设置中心</h2><p>账号安全、用户管理与应用偏好</p></div>
+<button class="icon-btn" data-sact="close" aria-label="关闭">{x}</button></div>
+<div class="set-tabs">{tabs}</div>
+<div class="set-body">{body}</div>
+<div class="set-foot"><span>格间 · 数据保存在 NAS 本地</span><button class="pill-btn" data-sact="logout">退出登录</button></div>"##,
+        x = icon("x", 18), tabs = tabs, body = body
+    )
+}
+fn settings_account(uid: &str, name: &str, is_admin: bool) -> String {
+    format!(
+        r##"<div class="set-card"><h3>当前账号</h3><p class="set-sub">所有空间、物品与照片均保存在此账号下，与其他用户完全隔离。</p>
+<div class="set-grid">
+  <div class="set-kv"><span>用户名</span><b>{name}</b></div>
+  <div class="set-kv"><span>角色</span><b>{role}</b></div>
+  <div class="set-kv"><span>账号 ID</span><b>{uid}</b></div>
+  <div class="set-kv"><span>登录方式</span><b>NAS 本地会话</b></div>
+</div></div>
+<div class="set-card"><h3>修改密码</h3><p class="set-sub">修改后其他已登录设备需要重新登录。</p>
+<div class="set-form">
+  <input id="setPwdOld" class="field-input" type="password" placeholder="原密码" maxlength="128" autocomplete="current-password">
+  <input id="setPwdNew" class="field-input" type="password" placeholder="新密码（至少 6 位）" maxlength="128" autocomplete="new-password">
+  <input id="setPwdNew2" class="field-input" type="password" placeholder="确认新密码" maxlength="128" autocomplete="new-password">
+  <div class="set-row"><button class="pill-btn primary" data-sact="pwd-save">保存新密码</button></div>
+</div></div>"##,
+        name = esc(name), role = if is_admin { "管理员" } else { "普通成员" }, uid = esc(uid)
+    )
+}
+fn settings_users(s: &State, self_uid: &str) -> String {
+    let users = crate::v2::users_list();
+    let reset_html = if let Some(uid) = &s.settings_sub {
+        let uname = users.iter().find(|(i, _, _)| i == uid).map(|(_, n, _)| n.clone()).unwrap_or_default();
+        format!(r#"<div class="set-card"><h3>重置「{n}」的密码</h3><p class="set-sub">重置后该用户现有会话会立即失效。</p>
+<div class="set-form"><input id="setResetPwd" class="field-input" type="password" placeholder="新密码（至少 6 位）" maxlength="128">
+<div class="set-row"><button class="pill-btn primary" data-sact="u-pwd-save" data-uid="{id}">确认重置</button>
+<button class="pill-btn" data-sact="u-pwd-cancel">取消</button></div></div></div>"#,
+            n = esc(&uname), id = esc(uid))
+    } else { String::new() };
+    let mut rows = String::new();
+    for (id, uname, admin) in &users {
+        let _ = write!(rows,
+            r#"<tr><td><b>{n}</b>{me}</td><td><span class="set-role {cls}">{role}</span></td><td>
+<button class="link-btn" data-sact="u-role" data-uid="{id}" data-admin="{na}">{rt}</button>
+<button class="link-btn" data-sact="u-pwd" data-uid="{id}">重置密码</button>
+{del}</td></tr>"#,
+            n = esc(uname), me = if id == self_uid { "（当前）" } else { "" },
+            cls = if *admin { "" } else { "member" }, role = if *admin { "管理员" } else { "成员" },
+            id = esc(id), na = if *admin { "false" } else { "true" }, rt = if *admin { "设为成员" } else { "设为管理员" },
+            del = if id == self_uid { String::new() } else { format!(r#"<button class="link-btn" data-sact="u-del" data-uid="{id}" style="color:#b05747">删除</button>"#, id = esc(id)) });
+    }
+    format!(
+        r##"{reset}
+<div class="set-card"><h3>新增用户</h3><p class="set-sub">每个账号拥有独立的空间结构与物品照片；管理员可管理所有账号，但看不到其他人的数据内容。</p>
+<div class="set-form">
+  <div class="set-row">
+    <input id="setNewUser" class="field-input" style="flex:1;min-width:150px" placeholder="用户名（2–32 位字母/数字/_.-）" maxlength="32">
+    <input id="setNewPass" class="field-input" style="flex:1;min-width:150px" type="password" placeholder="初始密码（至少 6 位）" maxlength="128">
+    <select id="setNewRole" class="field-input" style="flex:0 0 auto;min-width:110px"><option value="false">普通成员</option><option value="true">管理员</option></select>
+  </div>
+  <div class="set-row"><button class="pill-btn primary" data-sact="u-add">添加用户</button></div>
+</div></div>
+<div class="set-card"><h3>用户列表 · {cnt} 个账号</h3><p class="set-sub">删除用户会永久移除其空间、物品与照片；不能删除或修改当前登录账号。</p>
+<table class="set-user-table"><thead><tr><th>用户名</th><th>角色</th><th>操作</th></tr></thead><tbody>{rows}</tbody></table></div>"##,
+        reset = reset_html, cnt = users.len(), rows = rows
+    )
+}
+fn settings_prefs(s: &State) -> String {
+    let dark = s.dark;
+    format!(
+        r##"<div class="set-card"><h3>外观主题</h3><p class="set-sub">冷白与深色两套主题，切换立即生效并记住选择。</p>
+<div class="set-row">
+  <button class="pill-btn {l}" data-sact="theme" data-dark="false">浅色 · 冷白</button>
+  <button class="pill-btn {d}" data-sact="theme" data-dark="true">深色 · 低饱和</button>
+</div></div>
+<div class="set-card"><h3>界面布局</h3><p class="set-sub">左右栏宽度和托盘高度可拖动分隔条调整，也可一键恢复默认。</p>
+<div class="set-row"><button class="pill-btn" data-sact="reset-layout">恢复默认布局</button></div></div>
+<div class="set-card"><h3>数据备份</h3><p class="set-sub">导出 JSON 包含房间、区域、收纳格、物品与标签；导入会覆盖当前账号的空间数据（照片按物品 ID 对应，需在同一 NAS 中使用）。</p>
+<div class="set-row">
+  <button class="pill-btn primary" data-sact="export-json">{ex}导出 JSON 备份</button>
+  <button class="pill-btn" data-sact="import-json">{im}导入 JSON 备份</button>
+</div>
+<div class="set-grid" style="margin-top:12px">
+  <div class="set-kv"><span>房间 / 区域 / 收纳格</span><b>{rc} / {ac} / {zc}</b></div>
+  <div class="set-kv"><span>物品 / 标签</span><b>{ic} / {tc}</b></div>
+</div></div>"##,
+        l = if !dark { "primary" } else { "" }, d = if dark { "primary" } else { "" },
+        ex = icon("download", 15), im = icon("fit", 15),
+        rc = s.doc.rooms.len(),
+        ac = s.doc.rooms.iter().map(|r| r.areas.len()).sum::<usize>(),
+        zc = s.doc.rooms.iter().flat_map(|r| r.areas.iter()).map(|a| a.zones.len()).sum::<usize>(),
+        ic = s.doc.items.len(), tc = s.doc.tags.len()
+    )
 }

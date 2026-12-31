@@ -105,9 +105,46 @@ fn auth_post(url: String, body: serde_json::Value, cb: impl FnOnce(serde_json::V
     });
 }
 
+fn api_post(url: String, body: serde_json::Value, cb: impl FnOnce(serde_json::Value) + 'static) {
+    let init = RequestInit::new();
+    init.set_method("POST");
+    init.set_body(&JsValue::from_str(&body.to_string()));
+    let req = match Request::new_with_str_and_init(&url, &init) {
+        Ok(r) => r,
+        Err(_) => { toast("无法连接服务"); return; }
+    };
+    req.headers().set("content-type", "application/json").ok();
+    spawn_local(async move {
+        let resp = JsFuture::from(win().fetch_with_request(&req)).await.ok().and_then(|v| v.dyn_into::<Response>().ok());
+        let ok = resp.as_ref().map(|r| r.ok()).unwrap_or(false);
+        let text = match resp {
+            Some(r) => match r.text() {
+                Ok(p) => JsFuture::from(p).await.ok().and_then(|v| v.as_string()).unwrap_or_default(),
+                Err(_) => String::new(),
+            },
+            None => String::new(),
+        };
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        if ok { cb(v); }
+        else {
+            let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("操作失败");
+            toast(msg);
+        }
+    });
+}
+
 /* ------------------------------------------------------------------ 统一渲染入口 */
 pub fn set_insp(kind: &str, id: &str) {
     with_m(|s| s.insp = Some((kind.to_string(), id.to_string())));
+}
+fn canvas_insp(s: &State) -> (String, String) {
+    if s.view_mode == ViewMode::Room {
+        ("room".into(), s.active_space.clone())
+    } else if let Some(zid) = s.selected_zone.clone() {
+        ("zone".into(), zid)
+    } else {
+        ("area".into(), s.active_area.clone())
+    }
 }
 fn ensure_insp(s: &mut State) {
     if let Some((k, id)) = &s.insp {
@@ -123,18 +160,29 @@ fn ensure_insp(s: &mut State) {
         s.insp = None;
         return;
     }
-    if s.view_mode == ViewMode::Room {
-        s.insp = Some(("room".into(), s.active_space.clone()));
-    } else if let Some(zid) = s.selected_zone.clone() {
-        s.insp = Some(("zone".into(), zid));
-    } else {
-        s.insp = Some(("area".into(), s.active_area.clone()));
-    }
+    s.insp = Some(canvas_insp(s));
+}
+thread_local! {
+    static LAST_SEL: RefCell<Option<(String, String, String, ViewMode, AppView)>> = const { RefCell::new(None) };
 }
 pub fn render_all() {
     with_m(|s| {
-        if s.app_view == AppView::Items && s.insp.as_ref().map(|(k, _)| k.as_str()) != Some("item") {
-            s.insp = None;
+        let sig = (s.active_space.clone(), s.active_area.clone(),
+            s.selected_zone.clone().unwrap_or_default(), s.view_mode, s.app_view);
+        let changed = LAST_SEL.with(|l| {
+            let prev = l.borrow().clone();
+            if prev.as_ref() != Some(&sig) {
+                *l.borrow_mut() = Some(sig);
+                true
+            } else { false }
+        });
+        if changed {
+            // 切换房间 / 区域 / 收纳格或视图时，右侧检查器始终跟随当前选中对象
+            if s.app_view == AppView::Canvas {
+                s.insp = Some(canvas_insp(s));
+            } else if s.insp.as_ref().map(|(k, _)| k.as_str()) != Some("item") {
+                s.insp = None;
+            }
         }
         ensure_insp(s);
     });
@@ -146,6 +194,48 @@ pub fn render_all() {
     if with(|s| s.app_view == AppView::Items) {
         render_items_view();
     }
+    if with(|s| s.settings_open) {
+        render_settings();
+    }
+}
+pub fn render_settings() {
+    let html = with(|s| render::settings_modal(s));
+    set_html("settingsBody", &html);
+}
+pub fn open_settings() {
+    open_settings_tab(0);
+}
+pub fn open_settings_tab(tab: u8) {
+    close_menus();
+    set_hidden("userMenu", true);
+    with_m(|s| { s.settings_open = true; s.settings_tab = tab; s.settings_sub = None; });
+    cls_add("settingsModal", "show");
+    cls_add("settingsScrim", "show");
+    refresh_users();
+    render_settings();
+}
+pub fn close_settings() {
+    with_m(|s| { s.settings_open = false; s.settings_sub = None; });
+    cls_remove("settingsModal", "show");
+    cls_remove("settingsScrim", "show");
+}
+pub fn do_logout() {
+    spawn_local(async move {
+        let i = RequestInit::new(); i.set_method("POST");
+        if let Ok(r) = Request::new_with_str_and_init("/api/auth/logout", &i) {
+            let _ = JsFuture::from(win().fetch_with_request(&r)).await;
+        }
+        cancel_save();
+        close_settings();
+        with_m(|s| {
+            s.auth = None; s.user_panel = 0; s.settings_open = false;
+            s.doc = Default::default();
+            s.undo.clear(); s.redo.clear();
+            s.items_sel.clear(); s.insp = None;
+        });
+        set_hidden("userMenu", true);
+        show_auth(false);
+    });
 }
 fn render_view() {
     let items = with(|s| s.app_view == AppView::Items);
@@ -724,31 +814,10 @@ pub fn bind_v2() {
         let t = target(&e);
         let Some(act) = closest(&t, "[data-uact]").and_then(|x| attr(&x, "data-uact")) else { return };
         match act.as_str() {
-            "logout" => {
-                spawn_local(async move {
-                    let i = RequestInit::new(); i.set_method("POST");
-                    if let Ok(r) = Request::new_with_str_and_init("/api/auth/logout", &i) {
-                        let _ = JsFuture::from(win().fetch_with_request(&r)).await;
-                    }
-                    cancel_save();
-                    with_m(|s| {
-                        s.auth = None; s.user_panel = 0;
-                        s.doc = Default::default();
-                        s.undo.clear(); s.redo.clear();
-                        s.items_sel.clear(); s.insp = None;
-                    });
-                    set_hidden("userMenu", true);
-                    show_auth(false);
-                });
-            }
-            "password" => {
-                with_m(|s| s.user_panel = 1);
-                render_user_menu();
-            }
-            "users" => {
-                with_m(|s| s.user_panel = 2);
-                refresh_users();
-            }
+            "settings" => open_settings(),
+            "logout" => do_logout(),
+            "password" => open_settings_tab(0),
+            "users" => open_settings_tab(1),
             "pwd-save" => {
                 let old = value_of(&el("pwdOld")); let new = value_of(&el("pwdNew"));
                 auth_post("/api/auth/password".into(), serde_json::json!({"old": old, "new": new}), |_| {
@@ -781,6 +850,116 @@ pub fn bind_v2() {
                 });
             }
             _ => {}
+        }
+    });
+
+    /* 设置中心 */
+    on_id("settingsBtn", "click", open_settings);
+    on_ev(&el("settingsScrim"), "click", |_| close_settings());
+    on_ev(&el("settingsModal"), "click", |e| {
+        let t = target(&e);
+        let Some(act) = closest(&t, "[data-sact]").and_then(|x| attr(&x, "data-sact")) else { return };
+        let uid = closest(&t, "[data-uid]").and_then(|x| attr(&x, "data-uid")).unwrap_or_default();
+        match act.as_str() {
+            "close" => close_settings(),
+            "tab" => {
+                let tab = closest(&t, "[data-tab]").and_then(|x| attr(&x, "data-tab"))
+                    .and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+                with_m(|s| { s.settings_tab = tab; s.settings_sub = None; });
+                if tab == 1 { refresh_users(); }
+                render_settings();
+            }
+            "pwd-save" => {
+                let old = value_of(&el("setPwdOld"));
+                let new = value_of(&el("setPwdNew"));
+                let new2 = value_of(&el("setPwdNew2"));
+                if new != new2 { toast("两次输入的新密码不一致"); return; }
+                api_post("/api/auth/password".into(), serde_json::json!({"old": old, "new": new}), |_| {
+                    set_value("setPwdOld", "");
+                    set_value("setPwdNew", "");
+                    set_value("setPwdNew2", "");
+                    toast("密码已更新");
+                });
+            }
+            "logout" => do_logout(),
+            "u-add" => {
+                let u = value_of(&el("setNewUser"));
+                let p = value_of(&el("setNewPass"));
+                let admin = value_of(&el("setNewRole")) == "true";
+                api_post("/api/auth/register".into(), serde_json::json!({"username": u, "password": p, "admin": admin}), |_| {
+                    set_value("setNewUser", "");
+                    set_value("setNewPass", "");
+                    toast("用户已添加");
+                    refresh_users();
+                });
+            }
+            "u-role" => {
+                let admin = closest(&t, "[data-admin]").and_then(|x| attr(&x, "data-admin")) == Some("true".into());
+                api_post(format!("/api/users/{uid}/role"), serde_json::json!({"admin": admin}), |_| {
+                    toast("角色已更新");
+                    refresh_users();
+                });
+            }
+            "u-pwd" => { with_m(|s| s.settings_sub = Some(uid)); render_settings(); }
+            "u-pwd-cancel" => { with_m(|s| s.settings_sub = None); render_settings(); }
+            "u-pwd-save" => {
+                let p = value_of(&el("setResetPwd"));
+                api_post(format!("/api/users/{uid}/password"), serde_json::json!({"password": p}), |_| {
+                    with_m(|s| s.settings_sub = None);
+                    toast("密码已重置，该用户需重新登录");
+                    render_settings();
+                });
+            }
+            "u-del" => {
+                if uid.is_empty() { return; }
+                ask_confirm("删除该用户及其全部空间、物品与照片数据？此操作不可恢复。".into(), move || {
+                    spawn_local(async move {
+                        let i = RequestInit::new(); i.set_method("DELETE");
+                        if let Ok(r) = Request::new_with_str_and_init(&format!("/api/users/{uid}"), &i) {
+                            if JsFuture::from(win().fetch_with_request(&r)).await.ok().and_then(|v| v.dyn_into::<Response>().ok()).map(|x| x.ok()) == Some(true) {
+                                toast("用户已删除");
+                                refresh_users();
+                            } else {
+                                toast("删除失败，请确认当前账号权限");
+                            }
+                        } else {
+                            toast("删除失败，无法连接服务");
+                        }
+                    });
+                });
+            }
+            "theme" => {
+                let dark = closest(&t, "[data-dark]").and_then(|x| attr(&x, "data-dark")) == Some("true".into());
+                set_theme(dark);
+                render_settings();
+            }
+            "reset-layout" => reset_layout(),
+            "export-json" => do_export("json"),
+            "import-json" => { if let Some(i) = el("importInput").dyn_ref::<HtmlInputElement>() { i.click(); } }
+            _ => {}
+        }
+    });
+    on_ev(&el("importInput"), "change", |_| {
+        let file = el("importInput").dyn_ref::<HtmlInputElement>().and_then(|i| i.files()).and_then(|f| f.item(0));
+        if let Some(i) = el("importInput").dyn_ref::<HtmlInputElement>() { i.set_value(""); }
+        if let Some(file) = file {
+            read_file(file, Rc::new(move |bytes, _| {
+                let text = match String::from_utf8(bytes) { Ok(t) => t, Err(_) => { toast("备份文件不是有效的 UTF-8 文本"); return; } };
+                let doc: Doc = match serde_json::from_str(&text) { Ok(d) => d, Err(_) => { toast("备份文件格式不正确"); return; } };
+                let first_room = doc.rooms.first().map(|r| r.id.clone()).unwrap_or_default();
+                let first_area = doc.rooms.first().and_then(|r| r.areas.first()).map(|a| a.id.clone()).unwrap_or_default();
+                commit(move |s| {
+                    s.doc = doc;
+                    s.active_space = first_room;
+                    s.active_area = first_area;
+                    s.selected_zone = None;
+                    s.view_mode = ViewMode::Room;
+                    s.undo.clear(); s.redo.clear();
+                    s.ensure_expanded();
+                });
+                fit_view();
+                toast("备份已导入并保存");
+            }));
         }
     });
 
@@ -1142,6 +1321,7 @@ fn refresh_users() {
                 Some((x.get("id")?.as_str()?.to_string(), x.get("username")?.as_str()?.to_string(), x.get("admin")?.as_bool().unwrap_or(false)))
             }).collect());
             if with(|s| s.user_panel == 2) { render_user_menu(); }
+            if with(|s| s.settings_open && s.settings_tab == 1) { render_settings(); }
         }
     });
 }

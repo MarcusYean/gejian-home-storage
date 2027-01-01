@@ -292,7 +292,8 @@ fn render_create_form() {
 
 fn render_items_view() {
     set_text("itemsSummary", &with(|s| render::items_summary(s)));
-    set_html("itemsRows", &with(|s| render::items_rows(s)));
+    set_html("itemsTableRows", &with(|s| render::items_rows(s)));
+    set_html("itemsCards", &with(|s| render::items_cards(s)));
     set_html("tagFilterRow", &with(|s| render::items_tag_filter(s)));
     set_html("tagManagerList", &with(|s| render::tag_manager_html(s)));
     set_hidden("tagManager", !with(|s| s.tag_mgr_open));
@@ -1149,6 +1150,11 @@ pub fn bind_v2() {
         }
     });
     on_id("icSave", "click", ic_create_save);
+    on_id("itemsFilterToggle", "click", || {
+        let open = cls_contains("itemsFilterWrap", "open");
+        cls_force("itemsFilterWrap", "open", !open);
+        cls_force("itemsFilterToggle", "is-on", !open);
+    });
     on_ev(&el("itemsSearch"), "input", |_| {
         with_m(|s| s.items_q = value_of(&el("itemsSearch")));
         render_items_view();
@@ -1192,6 +1198,7 @@ pub fn bind_v2() {
             set_insp("item", &attr(&b, "data-iopen").unwrap_or_default());
             render_inspector();
             render_items_view();
+            if narrow() { open_drawer("right"); }
             return;
         }
         if let Some(b) = closest(&t, "[data-idel]") {

@@ -194,6 +194,35 @@
 .it-ops button.danger:hover{border-color:#e3b7ae;color:#b05747;background:#f9ece9}
 .items-empty{padding:44px;text-align:center;color:var(--faint);font-size:13px}
 .items-empty[hidden]{display:none}
+.items-search-row{display:none}
+.items-filter-wrap{display:contents}
+.items-cards{display:none}
+
+/* 手机端物品卡片 */
+.icard{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:11px 12px;
+  display:flex;flex-direction:column;gap:8px;transition:border-color .16s,background .16s}
+.icard.sel{border-color:var(--accent);background:var(--accent-tint)}
+.icard-top{display:flex;align-items:center;gap:9px;min-width:0}
+.icard-top>input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--accent);cursor:pointer}
+.icard-thumb{width:38px;height:38px;border-radius:9px;background:var(--raised);display:grid;place-items:center;
+  color:var(--faint);flex:none;overflow:hidden}
+.icard-thumb img{width:100%;height:100%;object-fit:cover}
+.icard-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.icard-name{border:0;background:none;padding:0;color:var(--ink);font-size:14.5px;font-weight:620;
+  text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.icard-name:hover{color:var(--accent)}
+.icard-sub{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--faint)}
+.icard-dot{opacity:.5}
+.icard-loc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icard-ops{display:flex;gap:5px;flex:none}
+.icard-ops button{min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line-2);
+  background:var(--raised);font-size:12px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.icard-ops button.danger:hover{border-color:#e3b7ae;color:#b05747}
+.icard-tags{display:flex;flex-wrap:wrap;gap:5px;padding-left:27px}
+.icard .chip{margin-right:0}
+.icard .chip.more{color:var(--faint);background:var(--raised)}
+.icard-note{font-size:12px;color:var(--faint);line-height:1.5;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;padding-left:27px}
 
 @media (max-width:1199px){
   .main-grid{display:block;padding:0}
@@ -740,16 +769,18 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
   .mobile-only{display:flex;align-items:center;gap:4px}
   .mobile-only .icon-btn{width:40px;height:40px}
   .main-grid{display:block;padding:0;flex:1}
-  .side{position:fixed;top:0;bottom:0;width:min(340px,88vw);z-index:80;border-radius:0 16px 16px 0;
+  .side{position:fixed;top:0;bottom:0;width:min(320px,84vw);z-index:80;border-radius:0 16px 16px 0;
     transform:translateX(-101%)}
-  #rightPanel{width:min(340px,88vw);border-radius:16px 0 0 16px;transform:translateX(101%)}
+  #rightPanel{width:min(320px,84vw);border-radius:16px 0 0 16px;transform:translateX(101%)}
+  .side .drawer-head{padding-top:calc(12px + env(safe-area-inset-top))}
+  .chip-pick{max-height:160px;overflow-y:auto;padding:2px}
   #leftPanel.open,#rightPanel.open{transform:translateX(0)}
   .vsplit{display:none}
   .main-grid{display:block}
   .hsplit{display:none}
   .tray-tools .tray-tool{min-width:40px;min-height:34px;justify-content:center}
   .side .drawer-head{display:flex}
-  .center-col{height:100%;border:0;border-radius:0;padding-bottom:164px}
+  .center-col{height:100%;border:0;border-radius:0;padding-bottom:calc(210px + env(safe-area-inset-bottom))}
   .canvas-head{padding:10px 16px 8px}
   .canvas-head h1{font-size:18px}
   .canvas-sub{font-size:12px}
@@ -773,13 +804,15 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
   .tray-card{width:auto;min-width:158px;max-width:190px}
   .tray-card{min-width:146px;min-height:60px}
   .tray-hint{display:none}
-  .mobile-nav{display:flex}
+  #trayDockBtn{display:none}
+  .tray{bottom:calc(58px + env(safe-area-inset-bottom))}
+  .mobile-nav{display:flex;height:calc(58px + env(safe-area-inset-bottom))}
   .icon-btn{width:40px;height:40px}
   .pill-btn{height:40px}
   .tpl-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 16px 18px}
   .modal-head{padding:18px 16px 4px}
   .tpl-thumb{height:78px}
-  .toast{top:300px;bottom:auto;left:50%;right:auto;transform:translate(-50%,12px);
+  .toast{top:auto;bottom:calc(214px + env(safe-area-inset-bottom));left:50%;right:auto;transform:translate(-50%,12px);
     font-size:13px;max-width:calc(100vw - 32px);min-width:0}
   .toast.show{transform:translate(-50%,0)}
   .lbl-full{display:none}
@@ -789,6 +822,53 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
   .layer-btn,.tree-row,.dd-item,.sr-item,.tree-row.lvl2,.tree-row.lvl3{min-height:44px}
   .tree-caret{width:36px;height:36px}
   .layer-btn{width:40px;height:40px}
+
+  /* 物品管理：卡片代替表格，筛选默认收起 */
+  .items-view{padding:10px 12px calc(64px + env(safe-area-inset-bottom));gap:9px}
+  .items-head h1{font-size:18px}
+  .items-head .canvas-sub{font-size:11.5px;line-height:1.45}
+  #itemCreateToggle{min-height:40px;padding:0 12px;font-size:12.5px;flex:none}
+  .items-search-row{display:flex;gap:8px;align-items:center}
+  .items-search-row .field-input{flex:1;min-width:0;min-height:40px;font-size:13px}
+  #itemsFilterToggle{display:inline-flex;flex:none;min-height:40px;padding:0 12px;font-size:12.5px}
+  #itemsFilterToggle.is-on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  .items-filter-wrap{display:none;flex-direction:column;gap:8px}
+  .items-filter-wrap.open{display:flex}
+  .items-filters{gap:8px;flex-wrap:wrap}
+  .items-filters .field-input{flex:1;min-width:0;min-height:38px;font-size:12.5px}
+  .items-filters select{max-width:none;flex:1 1 42%}
+  #tagMgrToggle{min-height:38px;font-size:12.5px}
+  .tag-filter-row{max-height:150px;overflow-y:auto;margin-bottom:0;padding:2px}
+  .items-table{display:none}
+  .items-cards{display:flex;flex-direction:column;gap:9px;padding:10px}
+  .items-table-wrap{overflow:visible;border:0;background:none;box-shadow:none;border-radius:0}
+  .items-batch-bar{flex-wrap:wrap;gap:6px}
+  .items-batch-bar select{flex:1 1 100%;max-width:none;min-height:38px}
+  .items-batch-bar .pill-btn,.items-batch-bar .batch-del,.items-batch-bar .batch-exit{min-height:34px}
+
+  /* 新建物品表单：标签滚动 + 保存按钮常驻可见 */
+  .items-create{padding:12px 14px;margin-bottom:0;max-height:calc(100dvh - 210px)}
+  .items-create-grid{overflow-y:auto;min-height:0;gap:10px;padding-right:2px}
+  .items-create .field-label{font-size:11.5px}
+  .items-create .create-actions{position:sticky;bottom:0;margin-top:0;padding:10px 0 0;
+    border-top:1px solid var(--line);background:var(--surface)}
+  .items-create .create-actions .pill-btn{flex:1;justify-content:center;min-height:42px;font-size:13px}
+  #icTags{max-height:124px;overflow-y:auto;padding:2px}
+  .tag-manager{padding:10px 12px}
+  .tag-manager-add input{max-width:none;flex:1}
+
+  /* 设置中心：紧凑卡片 + 底部操作常驻 */
+  .modal.settings-modal{max-height:calc(100dvh - 24px)}
+  .set-head{padding:14px 14px 10px}
+  .set-tabs{padding:8px 14px 0;overflow-x:auto}
+  .set-tabs button{padding:0 11px;font-size:12.5px}
+  .set-body{padding:12px 14px;gap:12px}
+  .set-head h2{font-size:16px}
+  .set-card{padding:12px}
+  .set-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .set-kv{padding:8px 9px}
+  .set-kv b{font-size:12px}
+  .set-foot{padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
 }
 @media (max-width:400px){
   .canvas-head .head-tools .hide-xs{display:none}
@@ -1042,17 +1122,22 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <div class="create-actions"><button id="icCancel" class="pill-btn">完成收起</button><button id="icSave" class="pill-btn primary">保存并继续（Enter）</button></div>
       </div>
 
-      <div class="items-filters">
+      <div class="items-search-row">
         <input id="itemsSearch" class="field-input" placeholder="搜索名称、标签、类别或备注…">
-        <select id="itemsCatFilter" class="field-input" aria-label="按类别筛选"></select>
-        <select id="itemsLocFilter" class="field-input" aria-label="按位置筛选">
-          <option value="all">全部位置</option>
-          <option value="tray">待收纳</option>
-          <option value="placed">已收纳</option>
-        </select>
-        <button id="tagMgrToggle" class="pill-btn"><span data-icon="tag"></span>标签库</button>
+        <button id="itemsFilterToggle" class="pill-btn"><span data-icon="grid"></span>筛选</button>
       </div>
-      <div id="tagFilterRow" class="tag-filter-row"></div>
+      <div id="itemsFilterWrap" class="items-filter-wrap">
+        <div class="items-filters">
+          <select id="itemsCatFilter" class="field-input" aria-label="按类别筛选"></select>
+          <select id="itemsLocFilter" class="field-input" aria-label="按位置筛选">
+            <option value="all">全部位置</option>
+            <option value="tray">待收纳</option>
+            <option value="placed">已收纳</option>
+          </select>
+          <button id="tagMgrToggle" class="pill-btn"><span data-icon="tag"></span>标签库</button>
+        </div>
+        <div id="tagFilterRow" class="tag-filter-row"></div>
+      </div>
       <div id="tagManager" class="tag-manager" hidden>
         <div class="tag-manager-head"><b>标签库</b><span>标签随物品自动登记，也可在此维护</span></div>
         <div id="tagManagerList" class="tag-manager-list"></div>
@@ -1067,15 +1152,18 @@ textarea.field-input{resize:vertical;min-height:76px;line-height:1.55}
         <button id="itemsBatchExit" class="batch-exit">退出</button>
       </div>
       <div class="items-table-wrap">
-        <table class="items-table">
-          <thead><tr>
-            <th style="width:36px"><input id="itemsCheckAll" type="checkbox" aria-label="全选"></th>
-            <th style="width:42px"></th>
-            <th>物品</th><th style="width:92px">类别</th><th>标签</th><th>位置</th><th>备注</th><th style="width:146px">操作</th>
-          </tr></thead>
-          <tbody id="itemsRows"></tbody>
-        </table>
-        <div id="itemsEmpty" class="items-empty" hidden>没有符合条件的物品</div>
+        <div id="itemsRows">
+          <table class="items-table">
+            <thead><tr>
+              <th style="width:36px"><input id="itemsCheckAll" type="checkbox" aria-label="全选"></th>
+              <th style="width:42px"></th>
+              <th>物品</th><th style="width:92px">类别</th><th>标签</th><th>位置</th><th>备注</th><th style="width:146px">操作</th>
+            </tr></thead>
+            <tbody id="itemsTableRows"></tbody>
+          </table>
+          <div id="itemsCards" class="items-cards"></div>
+          <div id="itemsEmpty" class="items-empty" hidden>没有符合条件的物品</div>
+        </div>
       </div>
     </div>
 

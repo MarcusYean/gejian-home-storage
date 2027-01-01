@@ -10,6 +10,8 @@
 .build/shot-fix.mjs
 .build/shots-v3/
 .build/shot-v3.mjs
+.build/shots-mobile/
+.build/shot-mobile.mjs
 .build/testdata*/
 .build/dbg*.mjs
 .build/debug.mjs

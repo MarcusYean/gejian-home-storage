@@ -94,7 +94,7 @@ await wait(300);
 const itemsView = await page.eval(() => ({
   canvasHidden: document.querySelector('#canvasView').hidden,
   itemsHidden: document.querySelector('#itemsView').hidden,
-  rows: document.querySelectorAll('#itemsRows tr').length,
+  rows: document.querySelectorAll('#itemsTableRows tr').length,
   summary: document.querySelector('#itemsSummary').textContent
 }));
 check('切换到独立物品管理页', itemsView.canvasHidden && !itemsView.itemsHidden && itemsView.rows > 50, JSON.stringify(itemsView));
@@ -111,13 +111,13 @@ await wait(300);
 const createdItem = await page.eval(() => ({
   open: !document.querySelector('#itemCreateForm').hidden,
   cleared: document.querySelector('#icName').value === '',
-  found: Array.from(document.querySelectorAll('#itemsRows tr')).some(r => r.textContent.includes('冬季羽绒被'))
+  found: Array.from(document.querySelectorAll('#itemsTableRows tr')).some(r => r.textContent.includes('冬季羽绒被'))
 }));
 check('新建物品保存后清空并保持展开以便连续录入', createdItem.open && createdItem.cleared && createdItem.found, JSON.stringify(createdItem));
 
 /* 4c. 筛选 / 标签库 / 批量 */
 await setVal('#itemsSearch', '冬季羽绒被', 'input');
-check('物品页搜索生效', await page.eval(() => document.querySelectorAll('#itemsRows tr').length === 1));
+check('物品页搜索生效', await page.eval(() => document.querySelectorAll('#itemsTableRows tr').length === 1));
 await setVal('#itemsSearch', '', 'input');
 await mouse('#tagMgrToggle');
 check('标签库面板可展开', await page.eval(() => !document.querySelector('#tagManager').hidden && document.querySelectorAll('#tagManagerList .tag-chip-del').length > 0));

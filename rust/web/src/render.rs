@@ -1223,6 +1223,60 @@ pub fn items_rows(s: &State) -> String {
     }
     h
 }
+/// 手机端物品卡片：一屏可读多件，名称/位置/标签/操作一目了然
+pub fn items_cards(s: &State) -> String {
+    let q = s.items_q.trim().to_lowercase();
+    let mut h = String::new();
+    for it in &s.doc.items {
+        if !q.is_empty() {
+            let hay = format!("{} {} {}", it.name, it.cat, it.note).to_lowercase();
+            let tags = it.tags.join(" ").to_lowercase();
+            if !hay.contains(&q) && !tags.contains(&q) { continue; }
+        }
+        if !s.items_cat.is_empty() && it.cat != s.items_cat { continue; }
+        if s.items_loc == "tray" && it.zone.is_some() { continue; }
+        if s.items_loc == "placed" && it.zone.is_none() { continue; }
+        if let Some(t) = &s.items_tag {
+            if !it.tags.contains(t) { continue; }
+        }
+        let loc = item_location(s, it);
+        let picked = s.items_sel.iter().any(|x| x == &it.id);
+        let thumb = if it.photo {
+            format!(r#"<img src="{}" alt="">"#, photo_url(it))
+        } else {
+            format!(r#"<span class="ph-empty">{i}</span>"#, i = icon("box", 15))
+        };
+        let mut chips = String::new();
+        for (i, t) in it.tags.iter().enumerate() {
+            if i >= 3 { break; }
+            let _ = write!(chips, r#"<span class="chip">{t}</span>"#, t = esc(t));
+        }
+        if it.tags.len() > 3 {
+            let _ = write!(chips, r#"<span class="chip more">+{}</span>"#, it.tags.len() - 3);
+        }
+        let note = if it.note.trim().is_empty() { String::new() } else {
+            format!(r#"<div class="icard-note">{n}</div>"#, n = esc(&it.note))
+        };
+        let _ = write!(
+            h,
+            r#"<div class="icard{p}" data-irow="{id}">
+  <div class="icard-top">
+    <input type="checkbox" data-icheck="{id}"{ck} aria-label="选择 {n}">
+    <span class="icard-thumb">{thumb}</span>
+    <div class="icard-main">
+      <button class="icard-name" data-iopen="{id}">{n}</button>
+      <div class="icard-sub"><span class="it-cat">{c}</span><span class="icard-dot">·</span><span class="icard-loc">{loc}</span></div>
+    </div>
+    <div class="icard-ops"><button data-iopen="{id}">详情</button><button class="danger" data-idel="{id}">删除</button></div>
+  </div>
+  <div class="icard-tags">{chips}</div>{note}
+</div>"#,
+            p = if picked { " sel" } else { "" }, id = it.id, ck = if picked { " checked" } else { "" },
+            n = esc(&it.name), thumb = thumb, c = esc(&it.cat), loc = esc(&loc), chips = chips, note = note
+        );
+    }
+    h
+}
 pub fn user_menu(auth: Option<&(String, String, bool)>, panel: u8) -> String {
     let name = auth.map(|(_, n, _)| n.as_str()).unwrap_or("");
     match panel {
